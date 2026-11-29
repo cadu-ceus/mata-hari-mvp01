@@ -4,6 +4,7 @@ import {
   date,
   index,
   jsonb,
+  real,
   pgEnum,
   pgTable,
   primaryKey,
@@ -592,6 +593,181 @@ export const documentFiles = pgTable("document_files", {
   base64: text("base64").notNull(),
 });
 
+/* ------------------------------------------------------------------------ */
+/* Module 03: The Poll                                                      */
+/* ------------------------------------------------------------------------ */
+
+export const waveStatusEnum = pgEnum("wave_status", ["planning", "fieldwork", "closed", "validated"]);
+export const qcStatusEnum = pgEnum("qc_status", ["accepted", "flagged", "excluded"]);
+
+export type SurveyOption = { code: string; label: string };
+export type WeightingTarget = { question: string; targets: Record<string, number> };
+
+/** A research project. Questionnaires are built and fielded in SurveyMonkey; Mata Hari keeps the master record. */
+export const surveys = pgTable(
+  "surveys",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    principalId: uuid("principal_id")
+      .notNull()
+      .references(() => principals.id, { onDelete: "cascade" }),
+    electionId: uuid("election_id")
+      .notNull()
+      .references(() => elections.id, { onDelete: "cascade" }),
+    code: text("code").notNull(),
+    surveymonkeyId: text("surveymonkey_id"),
+    title: text("title").notNull(),
+    methodology: text("methodology").notNull(),
+    population: text("population").notNull(),
+    mode: text("mode").notNull(),
+    requireEligibility: boolean("require_eligibility").notNull().default(true),
+    createdBy: uuid("created_by").references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("surveys_scope_idx").on(t.principalId, t.electionId)],
+);
+
+export const surveyQuestions = pgTable(
+  "survey_questions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    surveyId: uuid("survey_id")
+      .notNull()
+      .references(() => surveys.id, { onDelete: "cascade" }),
+    principalId: uuid("principal_id")
+      .notNull()
+      .references(() => principals.id, { onDelete: "cascade" }),
+    code: text("code").notNull(),
+    text: text("text").notNull(),
+    options: jsonb("options").$type<SurveyOption[]>().notNull(),
+    isDemographic: boolean("is_demographic").notNull().default(false),
+    /** Asked only when another answer is in this list; otherwise the answer must be blank or "NA". */
+    condition: jsonb("condition").$type<{ question: string; in: string[] } | null>(),
+    required: boolean("required").notNull().default(true),
+    version: integer("version").notNull().default(1),
+    sequence: integer("sequence").notNull(),
+  },
+  (t) => [index("questions_survey_idx").on(t.surveyId)],
+);
+
+export const surveyWaves = pgTable(
+  "survey_waves",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    surveyId: uuid("survey_id")
+      .notNull()
+      .references(() => surveys.id, { onDelete: "cascade" }),
+    principalId: uuid("principal_id")
+      .notNull()
+      .references(() => principals.id, { onDelete: "cascade" }),
+    electionId: uuid("election_id")
+      .notNull()
+      .references(() => elections.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    sequence: integer("sequence").notNull(),
+    status: waveStatusEnum("status").notNull().default("planning"),
+    targetSample: integer("target_sample").notNull(),
+    fieldStart: date("field_start").notNull(),
+    fieldEnd: date("field_end").notNull(),
+    questionnaireVersion: integer("questionnaire_version").notNull().default(1),
+    samplingNote: text("sampling_note"),
+    weighting: jsonb("weighting").$type<WeightingTarget[]>().notNull().default([]),
+    minDurationSeconds: integer("min_duration_seconds").notNull().default(240),
+    validatedBy: uuid("validated_by").references(() => users.id),
+    validatedAt: timestamp("validated_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("waves_survey_idx").on(t.surveyId)],
+);
+
+/** Survey personnel by non-sensitive reference code. */
+export const enumerators = pgTable(
+  "enumerators",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    principalId: uuid("principal_id")
+      .notNull()
+      .references(() => principals.id, { onDelete: "cascade" }),
+    electionId: uuid("election_id")
+      .notNull()
+      .references(() => elections.id, { onDelete: "cascade" }),
+    code: text("code").notNull(),
+    area: text("area"),
+    isActive: boolean("is_active").notNull().default(true),
+    userId: uuid("user_id").references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("enumerators_scope_idx").on(t.principalId, t.electionId)],
+);
+
+/**
+ * Pseudonymised responses. No names, contacts or IP addresses: the respondent
+ * is only a SurveyMonkey response ID, and eligibility is a status established
+ * separately (see poll_eligibility_checks). No key links to Machinery or Watchers.
+ */
+export const surveyResponses = pgTable(
+  "survey_responses",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    waveId: uuid("wave_id")
+      .notNull()
+      .references(() => surveyWaves.id, { onDelete: "cascade" }),
+    surveyId: uuid("survey_id")
+      .notNull()
+      .references(() => surveys.id, { onDelete: "cascade" }),
+    principalId: uuid("principal_id")
+      .notNull()
+      .references(() => principals.id, { onDelete: "cascade" }),
+    electionId: uuid("election_id")
+      .notNull()
+      .references(() => elections.id, { onDelete: "cascade" }),
+    responseRef: text("response_ref").notNull(),
+    enumeratorId: uuid("enumerator_id").references(() => enumerators.id),
+    barangayId: uuid("barangay_id").references(() => geographicUnits.id),
+    collectedAt: timestamp("collected_at", { withTimezone: true }).notNull(),
+    durationSeconds: integer("duration_seconds"),
+    complete: boolean("complete").notNull().default(true),
+    answers: jsonb("answers").$type<Record<string, string>>().notNull(),
+    eligibility: verificationStatusEnum("eligibility").notNull().default("not_applicable"),
+    qcStatus: qcStatusEnum("qc_status").notNull().default("accepted"),
+    qcFlags: text("qc_flags").array().notNull().default([]),
+    exclusionReason: text("exclusion_reason"),
+    weight: real("weight").notNull().default(1),
+    reviewedBy: uuid("reviewed_by").references(() => users.id),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    importBatchId: uuid("import_batch_id").references(() => importBatches.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("responses_wave_idx").on(t.waveId), index("responses_scope_idx").on(t.principalId, t.electionId)],
+);
+
+/**
+ * Eligibility established separately from answers: the Verifier result is kept
+ * against a one-time code the respondent's interview carries. The name used for
+ * the check is never stored.
+ */
+export const pollEligibilityChecks = pgTable(
+  "poll_eligibility_checks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    principalId: uuid("principal_id")
+      .notNull()
+      .references(() => principals.id, { onDelete: "cascade" }),
+    electionId: uuid("election_id")
+      .notNull()
+      .references(() => elections.id, { onDelete: "cascade" }),
+    surveyId: uuid("survey_id")
+      .notNull()
+      .references(() => surveys.id, { onDelete: "cascade" }),
+    code: text("code").notNull(),
+    status: verificationStatusEnum("status").notNull(),
+    enumeratorId: uuid("enumerator_id").references(() => enumerators.id),
+    checkedBy: uuid("checked_by").references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("eligibility_code_idx").on(t.surveyId, t.code)],
+);
+
 export type Role = (typeof roleEnum.enumValues)[number];
 export type Module = (typeof moduleEnum.enumValues)[number];
 export type VerificationStatus = (typeof verificationStatusEnum.enumValues)[number];
@@ -607,3 +783,9 @@ export type AppointmentStatus = (typeof appointmentStatusEnum.enumValues)[number
 export type QualificationStatus = (typeof qualificationStatusEnum.enumValues)[number];
 export type TrainingStatus = (typeof trainingStatusEnum.enumValues)[number];
 export type WatcherRules = typeof watcherRules.$inferSelect;
+export type Survey = typeof surveys.$inferSelect;
+export type SurveyWave = typeof surveyWaves.$inferSelect;
+export type SurveyQuestion = typeof surveyQuestions.$inferSelect;
+export type SurveyResponse = typeof surveyResponses.$inferSelect;
+export type QcStatus = (typeof qcStatusEnum.enumValues)[number];
+export type WaveStatus = (typeof waveStatusEnum.enumValues)[number];

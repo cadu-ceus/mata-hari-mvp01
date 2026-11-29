@@ -29,5 +29,14 @@ describe("seed", () => {
     expect(versions.some((v) => v.status === "pending")).toBe(true);
     const [{ n: docs }] = await q(sql`select count(*)::int as n from document_files`);
     expect(docs).toBeGreaterThan(50);
+
+    // The Poll: Wave 1 matches the spec dashboard (850 collected, 825 accepted, 25 flagged).
+    const poll = await q(sql`select w.name, r.qc_status, count(*)::int as n from survey_responses r join survey_waves w on w.id = r.wave_id group by 1, 2`);
+    const n = (wave: string, status: string) => (poll.find((r) => r.name === wave && r.qc_status === status)?.n as number) ?? 0;
+    expect(n("Wave 1", "accepted")).toBe(825);
+    expect(n("Wave 1", "flagged")).toBe(25);
+    expect(n("Baseline", "flagged")).toBe(0);
+    const [{ title }] = await q(sql`select title from approval_requests where entity_type = 'survey_exclusions' and status = 'pending'`);
+    expect(title).toMatch(/^Confirm 25 flagged/);
   });
 });

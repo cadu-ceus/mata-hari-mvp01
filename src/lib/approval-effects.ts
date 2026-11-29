@@ -4,6 +4,7 @@ import { schema, type DB } from "@/db";
 import type { User } from "@/db/schema";
 import { logAudit } from "./audit";
 import { can } from "./roles";
+import { recomputeWeights } from "./poll";
 
 type Request = typeof schema.approvalRequests.$inferSelect;
 export type Decision = "approved" | "rejected";
@@ -131,6 +132,35 @@ async function applyEffect(db: DB, user: User, req: Request, decision: Decision,
       .set({ version: `${version.publicationVersion}`, status: "Current", lastUpdatedAt: now })
       .where(and(eq(schema.dataSources.principalId, scope.principalId), eq(schema.dataSources.electionId, scope.electionId), eq(schema.dataSources.module, "watchers")));
     return `now current; ${relinked.relinked} appointments re-linked${relinked.orphaned ? `, ${relinked.orphaned} need a new polling place` : ""}`;
+  }
+  if (req.entityType === "survey_exclusions" || req.entityType === "survey_wave") {
+    const [wave] = await db
+      .select()
+      .from(schema.surveyWaves)
+      .where(and(eq(schema.surveyWaves.id, req.entityId), eq(schema.surveyWaves.principalId, scope.principalId), eq(schema.surveyWaves.electionId, scope.electionId)))
+      .limit(1);
+    if (!wave) return "";
+    const r = schema.surveyResponses;
+    if (req.entityType === "survey_exclusions") {
+      if (decision === "rejected") return "flagged responses returned for record-by-record review";
+      const flagged = await db
+        .update(r)
+        .set({ qcStatus: "excluded", exclusionReason: sql`'Excluded at review: ' || replace(array_to_string(${r.qcFlags}, ', '), '_', ' ')`, reviewedBy: user.id, reviewedAt: now })
+        .where(and(eq(r.waveId, wave.id), eq(r.principalId, scope.principalId), eq(r.qcStatus, "flagged")))
+        .returning({ id: r.id });
+      await recomputeWeights(db, scope, wave.id);
+      return `${flagged.length} response${flagged.length === 1 ? "" : "s"} excluded, weights recomputed`;
+    }
+    if (decision === "rejected") {
+      await db.update(schema.surveyWaves).set({ status: "closed" }).where(eq(schema.surveyWaves.id, wave.id));
+      return "wave returned to review";
+    }
+    await db.update(schema.surveyWaves).set({ status: "validated", validatedBy: user.id, validatedAt: now }).where(eq(schema.surveyWaves.id, wave.id));
+    await db
+      .update(schema.dataSources)
+      .set({ name: `SurveyMonkey export: ${wave.name}`, status: "Validated", lastUpdatedAt: now })
+      .where(and(eq(schema.dataSources.principalId, scope.principalId), eq(schema.dataSources.electionId, scope.electionId), eq(schema.dataSources.module, "poll")));
+    return "wave validated; results published to reports";
   }
   return "";
 }

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { and, desc, eq, isNull, or } from "drizzle-orm";
+import { and, count, desc, eq, isNull, ne, or } from "drizzle-orm";
 import { ArrowRight, BadgeCheck, BarChart3, Clock, Database, Eye, Lock, Network } from "lucide-react";
 import { getDb, schema } from "@/db";
 import { requireWorkspace, workspacePath } from "@/lib/access";
@@ -77,9 +77,20 @@ export default async function Dashboard({ params }: PageProps<"/w/[principalId]/
     .from(schema.watcherAppointments)
     .where(and(eq(schema.watcherAppointments.principalId, principalId), eq(schema.watcherAppointments.electionId, electionId)));
   const confirmedAppointments = appointments.filter((a) => a.status === "confirmed").length;
+  // Responses in the most recent wave in fieldwork or later (counts only; no results on the dashboard).
+  const [latestWave] = await db
+    .select({ id: schema.surveyWaves.id, name: schema.surveyWaves.name })
+    .from(schema.surveyWaves)
+    .where(and(eq(schema.surveyWaves.principalId, principalId), eq(schema.surveyWaves.electionId, electionId), ne(schema.surveyWaves.status, "planning")))
+    .orderBy(desc(schema.surveyWaves.fieldStart))
+    .limit(1);
+  const [{ n: surveyResponses }] = latestWave
+    ? await db.select({ n: count() }).from(schema.surveyResponses).where(and(eq(schema.surveyResponses.principalId, principalId), eq(schema.surveyResponses.waveId, latestWave.id)))
+    : [{ n: 0 }];
   const indicator: Partial<Record<string, { value: string; label: string }>> = {
     machinery: { value: registered.toLocaleString(), label: "registered personnel" },
     watchers: { value: confirmedAppointments.toLocaleString(), label: "confirmed appointments" },
+    poll: { value: surveyResponses.toLocaleString(), label: latestWave ? `survey responses, ${latestWave.name}` : "survey responses" },
     verifier: confirmedPct ? { value: `${confirmedPct}%`, label: "confirmed requests" } : { value: "0", label: "requests yet" },
   };
 

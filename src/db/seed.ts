@@ -2,6 +2,7 @@ import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import * as schema from "./schema";
 import { seedMachinery } from "./seed-machinery";
 import { seedWatchers } from "./seed-watchers";
+import { seedPoll } from "./seed-poll";
 
 /**
  * Fictional sample data. Every person, principal and campaign here is made up.
@@ -20,7 +21,8 @@ export async function seed(db: DB) {
   const foundation = await seedFoundation(db);
   const machinery = await seedMachinery(db);
   const watchers = await seedWatchers(db);
-  return { seeded: foundation || machinery || watchers };
+  const poll = await seedPoll(db);
+  return { seeded: foundation || machinery || watchers || poll };
 }
 
 async function seedFoundation(db: DB) {
@@ -183,7 +185,7 @@ async function seedFoundation(db: DB) {
   await db.insert(schema.dataSources).values([
     { principalId: pA.id, electionId: eA1.id, module: "machinery", name: "Machinery roster import", version: "Batch 3", status: "Completed", lastUpdatedAt: hoursAgo(5) },
     { principalId: pA.id, electionId: eA1.id, module: "watchers", name: "COMELEC Project of Precincts", version: "Not yet acquired", status: "Review pending", lastUpdatedAt: null },
-    { principalId: pA.id, electionId: eA1.id, module: "poll", name: "SurveyMonkey export: Baseline wave", version: "CSV export", status: "Completed", lastUpdatedAt: hoursAgo(26) },
+    { principalId: pA.id, electionId: eA1.id, module: "poll", name: "SurveyMonkey export: Wave 1", version: "CSV export", status: "Imported, validation pending", lastUpdatedAt: hoursAgo(26) },
     { principalId: null, electionId: null, module: "verifier", name: "COMELEC voter reference", version: "Simulated reference v0", status: "Official acquisition pending", lastUpdatedAt: hoursAgo(72) },
     { principalId: pB.id, electionId: eB1.id, module: "machinery", name: "Machinery roster import", version: "Batch 1", status: "Completed", lastUpdatedAt: hoursAgo(30) },
   ]);
@@ -195,7 +197,7 @@ async function seedFoundation(db: DB) {
   await db.insert(schema.approvalRequests).values([
     { principalId: pA.id, electionId: eA1.id, module: "machinery", entityType: "import_batch", title: "Approve personnel import: Batch 3 (48 records)", detail: "6 potential duplicates flagged for review.", requestedBy: machinery.id, createdAt: hoursAgo(5) },
     { principalId: pA.id, electionId: eA1.id, module: "watchers", entityType: "precinct_reference", title: "Review precinct reference for Calamba voting centers", detail: "Human validation of voting centers and clustered precinct IDs.", requestedBy: watchers.id, createdAt: hoursAgo(9) },
-    { principalId: pA.id, electionId: eA1.id, module: "poll", entityType: "survey_exclusions", title: "Confirm 25 flagged survey responses for exclusion", detail: "Duplicates and incomplete submissions from the Baseline wave.", requestedBy: research.id, createdAt: hoursAgo(20) },
+    { principalId: pA.id, electionId: eA1.id, module: "poll", entityType: "survey_exclusions", title: "Confirm 25 flagged survey responses for exclusion", detail: "Duplicates and incomplete submissions from Wave 1.", requestedBy: research.id, createdAt: hoursAgo(20) },
     { principalId: pA.id, electionId: eA1.id, module: "verifier", entityType: "verification_exception", title: "Resolve 12 ambiguous verification results", detail: "More than one possible reference record.", requestedBy: byRole("verifier").id, createdAt: hoursAgo(30) },
     { principalId: pA.id, electionId: eA1.id, module: "machinery", entityType: "transfer", title: "Approve transfer of Barangay Real coordinator", detail: "Reassignment to Zone 2 leader.", requestedBy: byRole("leader").id, status: "approved", decidedBy: admin.id, decidedAt: hoursAgo(40), decisionNote: "Confirmed with area coordinator.", createdAt: hoursAgo(48) },
     { principalId: pB.id, electionId: eB1.id, module: "machinery", entityType: "import_batch", title: "Approve personnel import: Batch 1 (120 records)", detail: "No duplicates flagged.", requestedBy: machinery.id, createdAt: hoursAgo(30) },
@@ -207,7 +209,7 @@ async function seedFoundation(db: DB) {
     { principalId: pA.id, electionId: eA1.id, userId: admin.id, module: "system", action: "election.create", summary: "Created election project: 2028 NLE, Governor of Laguna", createdAt: hoursAgo(118) },
     { principalId: pA.id, electionId: eA1.id, userId: machinery.id, module: "machinery", action: "import.complete", summary: "Machinery registration import completed (Batch 3, 48 records)", createdAt: hoursAgo(5) },
     { principalId: pA.id, electionId: eA1.id, userId: watchers.id, module: "watchers", action: "reference.review_requested", summary: "Precinct data review requested for Calamba", createdAt: hoursAgo(9) },
-    { principalId: pA.id, electionId: eA1.id, userId: research.id, module: "poll", action: "import.complete", summary: "Survey import completed: Baseline wave (850 responses)", createdAt: hoursAgo(26) },
+    { principalId: pA.id, electionId: eA1.id, userId: research.id, module: "poll", action: "import.complete", summary: "Survey import completed: Wave 1 (850 responses)", createdAt: hoursAgo(26) },
     { principalId: null, electionId: null, userId: byRole("verifier").id, module: "verifier", action: "reference.status", summary: "Official voter reference acquisition still pending; simulated reference in use", createdAt: hoursAgo(72) },
     { principalId: pA.id, electionId: eA1.id, userId: admin.id, module: "machinery", action: "approval.approved", summary: "Approved transfer of Barangay Real coordinator", createdAt: hoursAgo(40) },
     { principalId: pB.id, electionId: eB1.id, userId: machinery.id, module: "machinery", action: "import.complete", summary: "Machinery registration import completed (Batch 1, 120 records)", createdAt: hoursAgo(30) },

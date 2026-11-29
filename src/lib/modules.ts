@@ -56,7 +56,7 @@ export const MODULES: {
     purpose:
       "Ingest pseudonymised SurveyMonkey responses, run quality control and produce aggregate statistics and wave comparisons.",
     buildStep: 4,
-    live: false,
+    live: true,
     features: [
       "CSV/Excel SurveyMonkey import (API sync later)",
       "Survey waves and enumerator monitoring",

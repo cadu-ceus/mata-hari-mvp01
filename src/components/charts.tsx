@@ -1,6 +1,6 @@
 "use client";
 
-import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 const TOOLTIP = {
   contentStyle: {
@@ -54,5 +54,21 @@ export function Donut({ data }: { data: { name: string; value: number; color: st
         <span className="text-xs text-muted">records</span>
       </div>
     </div>
+  );
+}
+
+export function ProgressLine({ data }: { data: { name: string; collected: number | null; target: number }[] }) {
+  return (
+    <ResponsiveContainer width="100%" height={260}>
+      <LineChart data={data} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
+        <CartesianGrid vertical={false} stroke="var(--border)" />
+        <XAxis dataKey="name" tick={{ fontSize: 11, fill: "var(--muted)" }} axisLine={false} tickLine={false} />
+        <YAxis tick={{ fontSize: 11, fill: "var(--muted)" }} axisLine={false} tickLine={false} allowDecimals={false} />
+        <Tooltip {...TOOLTIP} />
+        <Legend wrapperStyle={{ fontSize: 12 }} />
+        <Line type="monotone" dataKey="target" name="Collection target" stroke="#94a3b8" strokeDasharray="5 4" dot={false} strokeWidth={2} />
+        <Line type="monotone" dataKey="collected" name="Collected responses" stroke="#6366f1" strokeWidth={2.5} dot={{ r: 3 }} connectNulls={false} />
+      </LineChart>
+    </ResponsiveContainer>
   );
 }

@@ -38,7 +38,7 @@ export const MODULES: {
     purpose:
       "Document election watchers, qualifications, appointments and polling-place assignments against the COMELEC Project of Precincts.",
     buildStep: 3,
-    live: false,
+    live: true,
     features: [
       "Version-controlled precinct reference import",
       "Watcher registration (individual and bulk)",

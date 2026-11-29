@@ -395,6 +395,203 @@ export const verificationRequests = pgTable(
   ],
 );
 
+/* ------------------------------------------------------------------------ */
+/* Module 02: The Watchers                                                  */
+/* ------------------------------------------------------------------------ */
+
+export const appointmentStatusEnum = pgEnum("appointment_status", [
+  "assigned", // linked to a polling place, no signed document yet
+  "pending_review", // signed document uploaded, waiting for human confirmation
+  "incomplete", // document rejected or missing items
+  "confirmed", // human-authorised appointment
+  "revoked",
+]);
+export const qualificationStatusEnum = pgEnum("qualification_status", ["pending", "qualified", "not_qualified"]);
+export const trainingStatusEnum = pgEnum("training_status", ["not_required", "not_started", "scheduled", "completed"]);
+
+/**
+ * A version of the COMELEC Project of Precincts for one election project.
+ * Every import is a full snapshot; only one approved version is current.
+ */
+export const precinctVersions = pgTable(
+  "precinct_versions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    principalId: uuid("principal_id")
+      .notNull()
+      .references(() => principals.id, { onDelete: "cascade" }),
+    electionId: uuid("election_id")
+      .notNull()
+      .references(() => elections.id, { onDelete: "cascade" }),
+    label: text("label").notNull(),
+    source: text("source").notNull(),
+    publicationVersion: text("publication_version").notNull(),
+    referenceDate: date("reference_date").notNull(),
+    fileName: text("file_name"),
+    status: approvalStatusEnum("status").notNull().default("pending"),
+    isCurrent: boolean("is_current").notNull().default(false),
+    isSimulated: boolean("is_simulated").notNull().default(true),
+    votingCenterCount: integer("voting_center_count").notNull().default(0),
+    clusterCount: integer("cluster_count").notNull().default(0),
+    precinctCount: integer("precinct_count").notNull().default(0),
+    registeredVoters: integer("registered_voters").notNull().default(0),
+    importedBy: uuid("imported_by").references(() => users.id),
+    approvedBy: uuid("approved_by").references(() => users.id),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("precinct_versions_scope_idx").on(t.principalId, t.electionId)],
+);
+
+export const votingCenters = pgTable(
+  "voting_centers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    versionId: uuid("version_id")
+      .notNull()
+      .references(() => precinctVersions.id, { onDelete: "cascade" }),
+    principalId: uuid("principal_id")
+      .notNull()
+      .references(() => principals.id, { onDelete: "cascade" }),
+    electionId: uuid("election_id")
+      .notNull()
+      .references(() => elections.id, { onDelete: "cascade" }),
+    code: text("code").notNull(),
+    name: text("name").notNull(),
+    address: text("address"),
+    barangayId: uuid("barangay_id").references(() => geographicUnits.id),
+    district: text("district"),
+  },
+  (t) => [index("voting_centers_version_idx").on(t.versionId)],
+);
+
+/** Clustered precinct = one polling place, with its constituent established precincts. */
+export const clusteredPrecincts = pgTable(
+  "clustered_precincts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    versionId: uuid("version_id")
+      .notNull()
+      .references(() => precinctVersions.id, { onDelete: "cascade" }),
+    principalId: uuid("principal_id")
+      .notNull()
+      .references(() => principals.id, { onDelete: "cascade" }),
+    electionId: uuid("election_id")
+      .notNull()
+      .references(() => elections.id, { onDelete: "cascade" }),
+    votingCenterId: uuid("voting_center_id")
+      .notNull()
+      .references(() => votingCenters.id, { onDelete: "cascade" }),
+    clusterCode: text("cluster_code").notNull(),
+    pollingPlace: text("polling_place"),
+    registeredVoters: integer("registered_voters").notNull().default(0),
+    establishedPrecincts: text("established_precincts").array().notNull(),
+    lastVerifiedAt: timestamp("last_verified_at", { withTimezone: true }),
+  },
+  (t) => [index("clusters_version_idx").on(t.versionId), index("clusters_code_idx").on(t.principalId, t.electionId, t.clusterCode)],
+);
+
+/** Election-specific representation limits and qualification checklist (to be confirmed by counsel). */
+export const watcherRules = pgTable("watcher_rules", {
+  electionId: uuid("election_id")
+    .primaryKey()
+    .references(() => elections.id, { onDelete: "cascade" }),
+  principalId: uuid("principal_id")
+    .notNull()
+    .references(() => principals.id, { onDelete: "cascade" }),
+  watchersPerPollingPlace: integer("watchers_per_polling_place").notNull().default(1),
+  substitutesPerPollingPlace: integer("substitutes_per_polling_place").notNull().default(1),
+  requireVerifiedRegistration: boolean("require_verified_registration").notNull().default(true),
+  requireTraining: boolean("require_training").notNull().default(false),
+  requirements: jsonb("requirements").$type<{ key: string; label: string; required: boolean }[]>().notNull(),
+  legalReference: text("legal_reference"),
+  updatedBy: uuid("updated_by").references(() => users.id),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const watchers = pgTable(
+  "watchers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    principalId: uuid("principal_id")
+      .notNull()
+      .references(() => principals.id, { onDelete: "cascade" }),
+    electionId: uuid("election_id")
+      .notNull()
+      .references(() => elections.id, { onDelete: "cascade" }),
+    watcherId: text("watcher_id").notNull(),
+    fullName: text("full_name").notNull(),
+    nameKey: text("name_key").notNull(),
+    mobile: text("mobile"),
+    email: text("email"),
+    appointingEntity: text("appointing_entity").notNull(),
+    barangayId: uuid("barangay_id").references(() => geographicUnits.id),
+    status: personnelStatusEnum("status").notNull().default("pending_review"),
+    verificationStatus: verificationStatusEnum("verification_status").notNull().default("pending"),
+    verificationDate: timestamp("verification_date", { withTimezone: true }),
+    qualificationStatus: qualificationStatusEnum("qualification_status").notNull().default("pending"),
+    qualification: jsonb("qualification").$type<Record<string, boolean>>().notNull().default({}),
+    qualificationNote: text("qualification_note"),
+    qualifiedBy: uuid("qualified_by").references(() => users.id),
+    qualifiedAt: timestamp("qualified_at", { withTimezone: true }),
+    trainingStatus: trainingStatusEnum("training_status").notNull().default("not_started"),
+    consentRecorded: boolean("consent_recorded").notNull().default(false),
+    duplicateOfId: uuid("duplicate_of_id"),
+    importBatchId: uuid("import_batch_id").references(() => importBatches.id),
+    notes: text("notes"),
+    createdBy: uuid("created_by").references(() => users.id),
+    reviewedBy: uuid("reviewed_by").references(() => users.id),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("watchers_scope_idx").on(t.principalId, t.electionId), index("watchers_name_idx").on(t.principalId, t.nameKey)],
+);
+
+export const watcherAppointments = pgTable(
+  "watcher_appointments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    principalId: uuid("principal_id")
+      .notNull()
+      .references(() => principals.id, { onDelete: "cascade" }),
+    electionId: uuid("election_id")
+      .notNull()
+      .references(() => elections.id, { onDelete: "cascade" }),
+    watcherId: uuid("watcher_id")
+      .notNull()
+      .references(() => watchers.id, { onDelete: "cascade" }),
+    clusterId: uuid("cluster_id").references(() => clusteredPrecincts.id, { onDelete: "set null" }),
+    /** Kept so an appointment can be re-linked when a new precinct version is approved. */
+    clusterCode: text("cluster_code").notNull(),
+    capacity: text("capacity").$type<"watcher" | "substitute">().notNull().default("watcher"),
+    status: appointmentStatusEnum("status").notNull().default("assigned"),
+    documentId: uuid("document_id").references(() => documents.id),
+    documentChecklist: jsonb("document_checklist").$type<Record<string, boolean>>().notNull().default({}),
+    reviewNote: text("review_note"),
+    confirmedBy: uuid("confirmed_by").references(() => users.id),
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+    createdBy: uuid("created_by").references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("appointments_scope_idx").on(t.principalId, t.electionId),
+    index("appointments_watcher_idx").on(t.watcherId),
+    index("appointments_cluster_idx").on(t.clusterId),
+  ],
+);
+
+/** File contents for uploaded documents (prototype: kept in the database, capped in size). */
+export const documentFiles = pgTable("document_files", {
+  documentId: uuid("document_id")
+    .primaryKey()
+    .references(() => documents.id, { onDelete: "cascade" }),
+  contentType: text("content_type").notNull(),
+  sizeBytes: integer("size_bytes").notNull(),
+  base64: text("base64").notNull(),
+});
+
 export type Role = (typeof roleEnum.enumValues)[number];
 export type Module = (typeof moduleEnum.enumValues)[number];
 export type VerificationStatus = (typeof verificationStatusEnum.enumValues)[number];
@@ -404,3 +601,9 @@ export type User = typeof users.$inferSelect;
 export type Personnel = typeof personnel.$inferSelect;
 export type HierarchyLevel = typeof hierarchyLevels.$inferSelect;
 export type PersonnelStatus = (typeof personnelStatusEnum.enumValues)[number];
+export type Watcher = typeof watchers.$inferSelect;
+export type WatcherAppointment = typeof watcherAppointments.$inferSelect;
+export type AppointmentStatus = (typeof appointmentStatusEnum.enumValues)[number];
+export type QualificationStatus = (typeof qualificationStatusEnum.enumValues)[number];
+export type TrainingStatus = (typeof trainingStatusEnum.enumValues)[number];
+export type WatcherRules = typeof watcherRules.$inferSelect;

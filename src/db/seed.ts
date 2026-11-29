@@ -1,6 +1,7 @@
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import * as schema from "./schema";
 import { seedMachinery } from "./seed-machinery";
+import { seedWatchers } from "./seed-watchers";
 
 /**
  * Fictional sample data. Every person, principal and campaign here is made up.
@@ -18,7 +19,8 @@ const hoursAgo = (h: number) => new Date(Date.now() - h * 3600_000);
 export async function seed(db: DB) {
   const foundation = await seedFoundation(db);
   const machinery = await seedMachinery(db);
-  return { seeded: foundation || machinery };
+  const watchers = await seedWatchers(db);
+  return { seeded: foundation || machinery || watchers };
 }
 
 async function seedFoundation(db: DB) {

@@ -11,21 +11,21 @@ type DB = PostgresJsDatabase<typeof schema>;
  * they do not describe real people.
  */
 
-const FIRST = [
+export const FIRST = [
   "Jose", "Maria", "Juan", "Ana", "Mark", "Kristine", "John Paul", "Angelica", "Rommel", "Jennifer",
   "Michael", "Mary Grace", "Ricardo", "Liza", "Arnel", "Rowena", "Dennis", "Marites", "Joel", "Cristina",
   "Edwin", "Rosalie", "Ronaldo", "Jocelyn", "Ferdinand", "Lorna", "Nestor", "Imelda", "Jayson", "Sheila",
   "Alvin", "Princess", "Renato", "Charmaine", "Gilbert", "Marilou", "Noel", "Elena", "Rey", "Divina",
   "Carlo", "Janine", "Benjie", "Teresita", "Ramil", "Analyn", "Danilo", "Gemma", "Victor", "Nida",
 ];
-const LAST = [
+export const LAST = [
   "Santos", "Reyes", "Cruz", "Bautista", "Ocampo", "Garcia", "Mendoza", "Torres", "Tomas", "Andrada",
   "Castillo", "Flores", "Villanueva", "Ramos", "Castro", "Rivera", "Aquino", "Navarro", "Salazar", "Mercado",
   "Dela Cruz", "Del Rosario", "Gonzales", "Lopez", "Domingo", "Aguilar", "Pascual", "Manalo", "Soriano", "Valdez",
   "Medina", "Diaz", "Fernandez", "Marquez", "Panganiban", "Lim", "Tan", "Javier", "Robles", "Samonte",
 ];
 
-function rng(seed: number) {
+export function rng(seed: number) {
   let a = seed;
   return () => {
     a |= 0;

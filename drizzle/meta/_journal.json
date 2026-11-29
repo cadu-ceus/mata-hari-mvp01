@@ -8,6 +8,13 @@
       "when": 1795982941206,
       "tag": "0000_foundation",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795984892328,
+      "tag": "0001_machinery_verifier",
+      "breakpoints": true
     }
   ]
 }

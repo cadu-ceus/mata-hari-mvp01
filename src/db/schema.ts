@@ -1,5 +1,6 @@
 import {
   boolean,
+  integer,
   date,
   index,
   jsonb,
@@ -242,9 +243,164 @@ export const auditLogs = pgTable(
   ],
 );
 
+/* ------------------------------------------------------------------------ */
+/* Module 01: The Machinery                                                 */
+/* ------------------------------------------------------------------------ */
+
+export const personnelStatusEnum = pgEnum("personnel_status", ["pending_review", "active", "inactive", "rejected"]);
+
+/** Configurable organisational levels per election project (titles can be renamed, added or removed). */
+export const hierarchyLevels = pgTable(
+  "hierarchy_levels",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    principalId: uuid("principal_id")
+      .notNull()
+      .references(() => principals.id, { onDelete: "cascade" }),
+    electionId: uuid("election_id")
+      .notNull()
+      .references(() => elections.id, { onDelete: "cascade" }),
+    rank: integer("rank").notNull(),
+    title: text("title").notNull(),
+    isLeadership: boolean("is_leadership").notNull().default(true),
+  },
+  (t) => [index("levels_scope_idx").on(t.principalId, t.electionId)],
+);
+
+export const importBatches = pgTable(
+  "import_batches",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    principalId: uuid("principal_id")
+      .notNull()
+      .references(() => principals.id, { onDelete: "cascade" }),
+    electionId: uuid("election_id")
+      .notNull()
+      .references(() => elections.id, { onDelete: "cascade" }),
+    module: moduleEnum("module").notNull(),
+    fileName: text("file_name").notNull(),
+    totalRows: integer("total_rows").notNull(),
+    importedRows: integer("imported_rows").notNull(),
+    skippedRows: integer("skipped_rows").notNull().default(0),
+    flaggedDuplicates: integer("flagged_duplicates").notNull().default(0),
+    createdBy: uuid("created_by").references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("imports_scope_idx").on(t.principalId, t.electionId)],
+);
+
+export const personnel = pgTable(
+  "personnel",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    principalId: uuid("principal_id")
+      .notNull()
+      .references(() => principals.id, { onDelete: "cascade" }),
+    electionId: uuid("election_id")
+      .notNull()
+      .references(() => elections.id, { onDelete: "cascade" }),
+    machineryId: text("machinery_id").notNull(),
+    fullName: text("full_name").notNull(),
+    nameKey: text("name_key").notNull(),
+    mobile: text("mobile"),
+    email: text("email"),
+    organizationId: uuid("organization_id").references(() => organizations.id),
+    levelId: uuid("level_id")
+      .notNull()
+      .references(() => hierarchyLevels.id),
+    superiorId: uuid("superior_id"),
+    barangayId: uuid("barangay_id").references(() => geographicUnits.id),
+    zonePurok: text("zone_purok"),
+    status: personnelStatusEnum("status").notNull().default("pending_review"),
+    verificationStatus: verificationStatusEnum("verification_status").notNull().default("pending"),
+    verificationDate: timestamp("verification_date", { withTimezone: true }),
+    consentRecorded: boolean("consent_recorded").notNull().default(false),
+    duplicateOfId: uuid("duplicate_of_id"),
+    importBatchId: uuid("import_batch_id").references(() => importBatches.id),
+    notes: text("notes"),
+    /** Set when this person also has a system login (e.g. a Machinery Leader). */
+    userId: uuid("user_id").references(() => users.id),
+    createdBy: uuid("created_by").references(() => users.id),
+    reviewedBy: uuid("reviewed_by").references(() => users.id),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("personnel_scope_idx").on(t.principalId, t.electionId),
+    index("personnel_superior_idx").on(t.superiorId),
+    index("personnel_name_idx").on(t.principalId, t.nameKey),
+  ],
+);
+
+/* ------------------------------------------------------------------------ */
+/* Module 04: The Verifier (simulated reference until lawful access exists) */
+/* ------------------------------------------------------------------------ */
+
+export const verificationReferences = pgTable("verification_references", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  version: text("version").notNull(),
+  source: text("source").notNull(),
+  coverage: text("coverage").notNull(),
+  publishedAt: date("published_at").notNull(),
+  lawfulBasis: text("lawful_basis").notNull(),
+  isCurrent: boolean("is_current").notNull().default(false),
+  isSimulated: boolean("is_simulated").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Restricted table: only the Verifier service reads it. Never exposed to modules or exports. */
+export const voterReferenceRecords = pgTable(
+  "voter_reference_records",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    referenceId: uuid("reference_id")
+      .notNull()
+      .references(() => verificationReferences.id, { onDelete: "cascade" }),
+    nameKey: text("name_key").notNull(),
+    barangayId: uuid("barangay_id").references(() => geographicUnits.id),
+    cityId: uuid("city_id").references(() => geographicUnits.id),
+  },
+  (t) => [index("voter_ref_name_idx").on(t.referenceId, t.nameKey)],
+);
+
+export const verificationRequests = pgTable(
+  "verification_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    principalId: uuid("principal_id")
+      .notNull()
+      .references(() => principals.id, { onDelete: "cascade" }),
+    electionId: uuid("election_id").references(() => elections.id, { onDelete: "cascade" }),
+    module: moduleEnum("module").notNull(),
+    purpose: text("purpose").notNull(),
+    subjectType: text("subject_type").notNull(),
+    subjectId: uuid("subject_id").notNull(),
+    subjectLabel: text("subject_label").notNull(),
+    referenceId: uuid("reference_id").references(() => verificationReferences.id),
+    automatedResult: verificationStatusEnum("automated_result").notNull(),
+    status: verificationStatusEnum("status").notNull(),
+    candidateCount: integer("candidate_count").notNull().default(0),
+    requiresReview: boolean("requires_review").notNull().default(false),
+    requestedBy: uuid("requested_by").references(() => users.id),
+    reviewedBy: uuid("reviewed_by").references(() => users.id),
+    reviewNote: text("review_note"),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("verif_scope_idx").on(t.principalId, t.electionId),
+    index("verif_subject_idx").on(t.subjectType, t.subjectId),
+  ],
+);
+
 export type Role = (typeof roleEnum.enumValues)[number];
 export type Module = (typeof moduleEnum.enumValues)[number];
 export type VerificationStatus = (typeof verificationStatusEnum.enumValues)[number];
 export type Principal = typeof principals.$inferSelect;
 export type Election = typeof elections.$inferSelect;
 export type User = typeof users.$inferSelect;
+export type Personnel = typeof personnel.$inferSelect;
+export type HierarchyLevel = typeof hierarchyLevels.$inferSelect;
+export type PersonnelStatus = (typeof personnelStatusEnum.enumValues)[number];

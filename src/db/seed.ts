@@ -1,5 +1,6 @@
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import * as schema from "./schema";
+import { seedMachinery } from "./seed-machinery";
 
 /**
  * Fictional sample data. Every person, principal and campaign here is made up.
@@ -13,9 +14,16 @@ export const DEMO_EMAIL_DOMAIN = "demo.minokawa.test";
 
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3600_000);
 
+/** Runs every seed stage; each stage only inserts when its own tables are empty. */
 export async function seed(db: DB) {
+  const foundation = await seedFoundation(db);
+  const machinery = await seedMachinery(db);
+  return { seeded: foundation || machinery };
+}
+
+async function seedFoundation(db: DB) {
   const existing = await db.select({ id: schema.principals.id }).from(schema.principals).limit(1);
-  if (existing.length > 0) return { seeded: false };
+  if (existing.length > 0) return false;
 
   // Principals ---------------------------------------------------------------
   const [pA, pB, pC] = await db
@@ -205,5 +213,5 @@ export async function seed(db: DB) {
 
   void eA2;
   void eC1;
-  return { seeded: true };
+  return true;
 }

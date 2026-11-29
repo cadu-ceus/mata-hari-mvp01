@@ -11,9 +11,9 @@ purpose-limited voter-registration verification (The Verifier).
 
 | Step | Scope | Status |
 | --- | --- | --- |
-| 1 | Foundation: principal and election selection, roles, principal isolation, approvals queue, audit trail | ✅ This PR |
-| 2 | The Machinery, plus The Verifier as a simulated shared service | Next |
-| 3 | The Watchers | Planned |
+| 1 | Foundation: principal and election selection, roles, principal isolation, approvals queue, audit trail | ✅ Done |
+| 2 | The Machinery, plus The Verifier as a simulated shared service | ✅ Done |
+| 3 | The Watchers | Next |
 | 4 | The Poll | Planned |
 
 ## Stack

@@ -62,6 +62,21 @@ export default async function Dashboard({ params }: PageProps<"/w/[principalId]/
 
   const daysToElection = daysUntil(election.electionDate);
 
+  const personnel = await db
+    .select({ status: schema.personnel.status })
+    .from(schema.personnel)
+    .where(and(eq(schema.personnel.principalId, principalId), eq(schema.personnel.electionId, electionId)));
+  const verif = await db
+    .select({ status: schema.verificationRequests.status })
+    .from(schema.verificationRequests)
+    .where(and(eq(schema.verificationRequests.principalId, principalId), eq(schema.verificationRequests.electionId, electionId)));
+  const registered = personnel.filter((p) => p.status !== "rejected").length;
+  const confirmedPct = verif.length ? ((verif.filter((v) => v.status === "verified").length / verif.length) * 100).toFixed(1) : null;
+  const indicator: Partial<Record<string, { value: string; label: string }>> = {
+    machinery: { value: registered.toLocaleString(), label: "registered personnel" },
+    verifier: confirmedPct ? { value: `${confirmedPct}%`, label: "confirmed requests" } : { value: "0", label: "requests yet" },
+  };
+
   return (
     <>
       <PageHeader
@@ -94,9 +109,15 @@ export default async function Dashboard({ params }: PageProps<"/w/[principalId]/
                 <span className="font-mono text-xs text-muted">{m.number}</span>
               </div>
               <div className="mt-4 font-semibold">{m.name}</div>
-              <p className="mt-1 text-sm text-muted">{m.tagline}</p>
+              {m.live && indicator[m.key] ? (
+                <p className="mt-1 text-sm text-muted">
+                  <span className="text-2xl font-semibold text-fg">{indicator[m.key]!.value}</span> {indicator[m.key]!.label}
+                </p>
+              ) : (
+                <p className="mt-1 text-sm text-muted">{m.tagline}</p>
+              )}
               <div className="mt-4 flex items-center justify-between">
-                <Badge tone="info">Builds in step {m.buildStep}</Badge>
+                {m.live ? <Badge tone="ok">Live</Badge> : <Badge tone="info">Builds in step {m.buildStep}</Badge>}
                 {allowed ? (
                   <ArrowRight className="h-4 w-4 text-muted" />
                 ) : (

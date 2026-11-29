@@ -9,6 +9,7 @@ export const MODULES: {
   tagline: string;
   purpose: string;
   buildStep: number;
+  live: boolean;
   features: string[];
 }[] = [
   {
@@ -19,6 +20,7 @@ export const MODULES: {
     purpose:
       "Register, verify, document and monitor authorised campaign personnel and their reporting relationships, by geography or organisation.",
     buildStep: 2,
+    live: true,
     features: [
       "Individual and bulk (Excel/CSV) registration",
       "Configurable hierarchy and interactive organisational tree",
@@ -36,6 +38,7 @@ export const MODULES: {
     purpose:
       "Document election watchers, qualifications, appointments and polling-place assignments against the COMELEC Project of Precincts.",
     buildStep: 3,
+    live: false,
     features: [
       "Version-controlled precinct reference import",
       "Watcher registration (individual and bulk)",
@@ -53,6 +56,7 @@ export const MODULES: {
     purpose:
       "Ingest pseudonymised SurveyMonkey responses, run quality control and produce aggregate statistics and wave comparisons.",
     buildStep: 4,
+    live: false,
     features: [
       "CSV/Excel SurveyMonkey import (API sync later)",
       "Survey waves and enumerator monitoring",
@@ -69,6 +73,7 @@ export const MODULES: {
     purpose:
       "A shared, purpose-limited service that returns only the minimum verification status each module needs, with every request audited.",
     buildStep: 2,
+    live: true,
     features: [
       "Purpose-specific verification requests",
       "Standard statuses (verified, ambiguous, not found, ...)",

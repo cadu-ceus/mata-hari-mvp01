@@ -142,6 +142,11 @@ export async function resolveVerification(
       .update(schema.personnel)
       .set({ verificationStatus: opts.status, verificationDate: new Date(), updatedAt: new Date() })
       .where(and(eq(schema.personnel.id, req.subjectId), eq(schema.personnel.principalId, opts.principalId)));
+  } else if (req.subjectType === "watcher") {
+    await db
+      .update(schema.watchers)
+      .set({ verificationStatus: opts.status, verificationDate: new Date(), updatedAt: new Date() })
+      .where(and(eq(schema.watchers.id, req.subjectId), eq(schema.watchers.principalId, opts.principalId)));
   }
 
   await logAudit(db, {

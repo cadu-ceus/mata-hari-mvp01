@@ -72,8 +72,14 @@ export default async function Dashboard({ params }: PageProps<"/w/[principalId]/
     .where(and(eq(schema.verificationRequests.principalId, principalId), eq(schema.verificationRequests.electionId, electionId)));
   const registered = personnel.filter((p) => p.status !== "rejected").length;
   const confirmedPct = verif.length ? ((verif.filter((v) => v.status === "verified").length / verif.length) * 100).toFixed(1) : null;
+  const appointments = await db
+    .select({ status: schema.watcherAppointments.status })
+    .from(schema.watcherAppointments)
+    .where(and(eq(schema.watcherAppointments.principalId, principalId), eq(schema.watcherAppointments.electionId, electionId)));
+  const confirmedAppointments = appointments.filter((a) => a.status === "confirmed").length;
   const indicator: Partial<Record<string, { value: string; label: string }>> = {
     machinery: { value: registered.toLocaleString(), label: "registered personnel" },
+    watchers: { value: confirmedAppointments.toLocaleString(), label: "confirmed appointments" },
     verifier: confirmedPct ? { value: `${confirmedPct}%`, label: "confirmed requests" } : { value: "0", label: "requests yet" },
   };
 

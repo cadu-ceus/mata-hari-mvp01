@@ -13,8 +13,8 @@ purpose-limited voter-registration verification (The Verifier).
 | --- | --- | --- |
 | 1 | Foundation: principal and election selection, roles, principal isolation, approvals queue, audit trail | ✅ Done |
 | 2 | The Machinery, plus The Verifier as a simulated shared service | ✅ Done |
-| 3 | The Watchers | Next |
-| 4 | The Poll | Planned |
+| 3 | The Watchers: precinct reference versions, watcher registry, qualification review, assignments with conflict detection, signed appointment documents and HITL confirmation | ✅ Done |
+| 4 | The Poll | Next |
 
 ## Stack
 

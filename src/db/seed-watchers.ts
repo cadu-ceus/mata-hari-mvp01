@@ -1,12 +1,13 @@
 import { and, eq } from "drizzle-orm";
-import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
+import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import * as schema from "./schema";
 import { nameKey } from "../lib/names";
 import { DEFAULT_LEGAL_REFERENCE, DEFAULT_REQUIREMENTS, DOCUMENT_CHECKLIST } from "../lib/watcher-logic";
 import { FIRST, LAST, rng } from "./seed-machinery";
 import { samplePdf } from "./sample-pdf";
 
-type DB = PostgresJsDatabase<typeof schema>;
+/** Any Postgres driver: postgres.js at build time, node-postgres at runtime, PGlite in demo mode. */
+type DB = PgDatabase<PgQueryResultHKT, typeof schema>;
 
 /**
  * Fictional Watchers data: a SIMULATED Project of Precincts (codes, voting

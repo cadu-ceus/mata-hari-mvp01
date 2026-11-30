@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { and, count, desc, eq, isNull, ne, or } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { ArrowRight, BadgeCheck, BarChart3, Clock, Database, Eye, Lock, Network } from "lucide-react";
 import { getDb, schema } from "@/db";
 import { requireWorkspace, workspacePath } from "@/lib/access";
@@ -27,66 +27,81 @@ export default async function Dashboard({ params }: PageProps<"/w/[principalId]/
     eq(schema.approvalRequests.electionId, electionId),
   );
   const queueModules = approvableModules(user.role);
-  const approvals = queueModules.length
-    ? (
-        await db
-          .select()
-          .from(schema.approvalRequests)
-          .where(and(scope, eq(schema.approvalRequests.status, "pending")))
-          .orderBy(desc(schema.approvalRequests.createdAt))
-      ).filter((a) => queueModules.includes(a.module as (typeof queueModules)[number]))
-    : [];
-
-  const sources = await db
-    .select()
-    .from(schema.dataSources)
-    .where(
-      or(
-        and(eq(schema.dataSources.principalId, principalId), eq(schema.dataSources.electionId, electionId)),
-        isNull(schema.dataSources.principalId),
-      ),
-    );
-
-  const activity = await db
-    .select({ log: schema.auditLogs, userName: schema.users.name })
-    .from(schema.auditLogs)
-    .leftJoin(schema.users, eq(schema.users.id, schema.auditLogs.userId))
-    .where(
-      or(
-        and(eq(schema.auditLogs.principalId, principalId), eq(schema.auditLogs.electionId, electionId)),
-        and(isNull(schema.auditLogs.principalId), eq(schema.auditLogs.module, "verifier")),
-      ),
-    )
-    .orderBy(desc(schema.auditLogs.createdAt))
-    .limit(8);
-
   const daysToElection = daysUntil(election.electionDate);
 
-  const personnel = await db
-    .select({ status: schema.personnel.status })
-    .from(schema.personnel)
-    .where(and(eq(schema.personnel.principalId, principalId), eq(schema.personnel.electionId, electionId)));
-  const verif = await db
-    .select({ status: schema.verificationRequests.status })
-    .from(schema.verificationRequests)
-    .where(and(eq(schema.verificationRequests.principalId, principalId), eq(schema.verificationRequests.electionId, electionId)));
-  const registered = personnel.filter((p) => p.status !== "rejected").length;
-  const confirmedPct = verif.length ? ((verif.filter((v) => v.status === "verified").length / verif.length) * 100).toFixed(1) : null;
-  const appointments = await db
-    .select({ status: schema.watcherAppointments.status })
-    .from(schema.watcherAppointments)
-    .where(and(eq(schema.watcherAppointments.principalId, principalId), eq(schema.watcherAppointments.electionId, electionId)));
-  const confirmedAppointments = appointments.filter((a) => a.status === "confirmed").length;
-  // Responses in the most recent wave in fieldwork or later (counts only; no results on the dashboard).
-  const [latestWave] = await db
-    .select({ id: schema.surveyWaves.id, name: schema.surveyWaves.name })
-    .from(schema.surveyWaves)
-    .where(and(eq(schema.surveyWaves.principalId, principalId), eq(schema.surveyWaves.electionId, electionId), ne(schema.surveyWaves.status, "planning")))
-    .orderBy(desc(schema.surveyWaves.fieldStart))
-    .limit(1);
-  const [{ n: surveyResponses }] = latestWave
-    ? await db.select({ n: count() }).from(schema.surveyResponses).where(and(eq(schema.surveyResponses.principalId, principalId), eq(schema.surveyResponses.waveId, latestWave.id)))
-    : [{ n: 0 }];
+  // All dashboard queries are independent, so they run in parallel (one round trip
+  // to the database instead of eight). Counts are computed in SQL instead of
+  // fetching every row.
+  const [approvals, sources, activity, [{ n: registered }], [verifCounts], [{ n: confirmedAppointments }], latestWave] =
+    await Promise.all([
+      queueModules.length
+        ? db
+            .select()
+            .from(schema.approvalRequests)
+            .where(and(scope, eq(schema.approvalRequests.status, "pending"), inArray(schema.approvalRequests.module, queueModules)))
+            .orderBy(desc(schema.approvalRequests.createdAt))
+            .limit(5)
+        : Promise.resolve([]),
+      db
+        .select()
+        .from(schema.dataSources)
+        .where(
+          or(
+            and(eq(schema.dataSources.principalId, principalId), eq(schema.dataSources.electionId, electionId)),
+            isNull(schema.dataSources.principalId),
+          ),
+        ),
+      db
+        .select({ log: schema.auditLogs, userName: schema.users.name })
+        .from(schema.auditLogs)
+        .leftJoin(schema.users, eq(schema.users.id, schema.auditLogs.userId))
+        .where(
+          or(
+            and(eq(schema.auditLogs.principalId, principalId), eq(schema.auditLogs.electionId, electionId)),
+            and(isNull(schema.auditLogs.principalId), eq(schema.auditLogs.module, "verifier")),
+          ),
+        )
+        .orderBy(desc(schema.auditLogs.createdAt))
+        .limit(8),
+      db
+        .select({ n: count() })
+        .from(schema.personnel)
+        .where(
+          and(eq(schema.personnel.principalId, principalId), eq(schema.personnel.electionId, electionId), ne(schema.personnel.status, "rejected")),
+        ),
+      db
+        .select({
+          total: count(),
+          verified: sql<number>`count(*) filter (where ${schema.verificationRequests.status} = 'verified')`.mapWith(Number),
+        })
+        .from(schema.verificationRequests)
+        .where(and(eq(schema.verificationRequests.principalId, principalId), eq(schema.verificationRequests.electionId, electionId))),
+      db
+        .select({ n: count() })
+        .from(schema.watcherAppointments)
+        .where(
+          and(
+            eq(schema.watcherAppointments.principalId, principalId),
+            eq(schema.watcherAppointments.electionId, electionId),
+            eq(schema.watcherAppointments.status, "confirmed"),
+          ),
+        ),
+      // Responses in the most recent wave in fieldwork or later (counts only; no results on the dashboard).
+      db
+        .select({ id: schema.surveyWaves.id, name: schema.surveyWaves.name, responses: count(schema.surveyResponses.id) })
+        .from(schema.surveyWaves)
+        .leftJoin(
+          schema.surveyResponses,
+          and(eq(schema.surveyResponses.waveId, schema.surveyWaves.id), eq(schema.surveyResponses.principalId, principalId)),
+        )
+        .where(and(eq(schema.surveyWaves.principalId, principalId), eq(schema.surveyWaves.electionId, electionId), ne(schema.surveyWaves.status, "planning")))
+        .groupBy(schema.surveyWaves.id)
+        .orderBy(desc(schema.surveyWaves.fieldStart))
+        .limit(1)
+        .then((rows) => rows[0]),
+    ]);
+  const surveyResponses = latestWave?.responses ?? 0;
+  const confirmedPct = verifCounts.total ? ((verifCounts.verified / verifCounts.total) * 100).toFixed(1) : null;
   const indicator: Partial<Record<string, { value: string; label: string }>> = {
     machinery: { value: registered.toLocaleString(), label: "registered personnel" },
     watchers: { value: confirmedAppointments.toLocaleString(), label: "confirmed appointments" },

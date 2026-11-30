@@ -27,9 +27,11 @@ export default async function UsersPage({ params }: PageProps<"/w/[principalId]/
   const { principalId, electionId } = await params;
   await requireWorkspace(principalId, electionId, "users");
   const db = await getDb();
-  const users = await db.select().from(schema.users).orderBy(asc(schema.users.createdAt));
-  const access = await db.select().from(schema.userPrincipalAccess);
-  const principals = await db.select().from(schema.principals).orderBy(asc(schema.principals.code));
+  const [users, access, principals] = await Promise.all([
+    db.select().from(schema.users).orderBy(asc(schema.users.createdAt)),
+    db.select().from(schema.userPrincipalAccess),
+    db.select().from(schema.principals).orderBy(asc(schema.principals.code)),
+  ]);
   const name = (id: string) => principals.find((p) => p.id === id)?.name ?? "?";
 
   return (

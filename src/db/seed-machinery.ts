@@ -1,9 +1,10 @@
 import { and, eq, inArray } from "drizzle-orm";
-import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
+import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import * as schema from "./schema";
 import { nameKey } from "../lib/names";
 
-type DB = PostgresJsDatabase<typeof schema>;
+/** Any Postgres driver: postgres.js at build time, node-postgres at runtime, PGlite in demo mode. */
+type DB = PgDatabase<PgQueryResultHKT, typeof schema>;
 
 /**
  * Fictional Machinery rosters and a SIMULATED voter reference.

@@ -12,25 +12,23 @@ export default async function WorkspaceLayout({ children, params }: LayoutProps<
   const { principalId, electionId } = await params;
   const { user, principal, election } = await loadWorkspace(principalId, electionId);
   const db = await getDb();
-  const elections = await db
-    .select()
-    .from(schema.elections)
-    .where(eq(schema.elections.principalId, principalId));
-
   const modulesForQueue = approvableModules(user.role);
-  const [{ n: pendingCount }] = modulesForQueue.length
-    ? await db
-        .select({ n: count() })
-        .from(schema.approvalRequests)
-        .where(
-          and(
-            eq(schema.approvalRequests.principalId, principalId),
-            eq(schema.approvalRequests.electionId, electionId),
-            eq(schema.approvalRequests.status, "pending"),
-            inArray(schema.approvalRequests.module, modulesForQueue),
-          ),
-        )
-    : [{ n: 0 }];
+  const [elections, [{ n: pendingCount }]] = await Promise.all([
+    db.select().from(schema.elections).where(eq(schema.elections.principalId, principalId)),
+    modulesForQueue.length
+      ? db
+          .select({ n: count() })
+          .from(schema.approvalRequests)
+          .where(
+            and(
+              eq(schema.approvalRequests.principalId, principalId),
+              eq(schema.approvalRequests.electionId, electionId),
+              eq(schema.approvalRequests.status, "pending"),
+              inArray(schema.approvalRequests.module, modulesForQueue),
+            ),
+          )
+      : Promise.resolve([{ n: 0 }]),
+  ]);
 
   const base = workspacePath(principalId, electionId);
   const items: NavItem[] = [];

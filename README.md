@@ -50,6 +50,10 @@ administrator, principal, machinery administrator, DPO, ...) and sees different 
    It sets `POSTGRES_URL` and `POSTGRES_URL_NON_POOLING`, which the app picks up automatically.
 3. Add `SESSION_SECRET` (any long random string) and optionally `DEMO_ACCESS_CODE`.
 4. Redeploy. The build migrates and seeds the database.
+5. Keep the functions next to the database. `vercel.json` pins Vercel Functions to `sin1` (Singapore),
+   the region of the Supabase project. Every page makes several database round trips, so a function
+   running in the default US region adds roughly 0.2 s per round trip. If the Supabase project moves,
+   change `regions` in `vercel.json` to the closest Vercel region.
 
 ## Security model (prototype)
 

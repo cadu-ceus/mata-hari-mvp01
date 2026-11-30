@@ -1,4 +1,4 @@
-import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
+import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import * as schema from "./schema";
 import { seedMachinery } from "./seed-machinery";
 import { seedWatchers } from "./seed-watchers";
@@ -10,7 +10,8 @@ import { seedPoll } from "./seed-poll";
  * but codes are NOT official PSGC codes and no figure reflects real data.
  */
 
-type DB = PostgresJsDatabase<typeof schema>;
+/** Any Postgres driver: postgres.js at build time, node-postgres at runtime, PGlite in demo mode. */
+type DB = PgDatabase<PgQueryResultHKT, typeof schema>;
 
 export const DEMO_EMAIL_DOMAIN = "demo.minokawa.test";
 

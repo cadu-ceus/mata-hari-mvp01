@@ -25,11 +25,10 @@ export default async function WatcherPage({ params, searchParams }: PageProps<"/
   const { user } = await requireWorkspace(principalId, electionId, "watchers");
   const scope = { principalId, electionId };
   if (!/^[0-9a-f-]{36}$/i.test(watcherId)) notFound();
-  const watcher = await getWatcher(scope, watcherId);
+  const [watcher, data] = await Promise.all([getWatcher(scope, watcherId), loadWatchersModule(scope)]);
   if (!watcher) notFound();
 
   const db = await getDb();
-  const data = await loadWatchersModule(scope);
   const { rules, clusters, appointments, exceptions, geo } = data;
   const brgy = watcher.barangayId ? geo.barangays.find((b) => b.id === watcher.barangayId) : null;
   const mine = appointments.filter((a) => a.watcherId === watcher.id);
@@ -41,33 +40,33 @@ export default async function WatcherPage({ params, searchParams }: PageProps<"/
   const unmet = unmetRequirements(watcher, rules.requirements, rules.requireVerifiedRegistration);
   const duplicateOf = watcher.duplicateOfId ? data.watchers.find((w) => w.id === watcher.duplicateOfId) : null;
 
-  const [document] = current?.documentId
-    ? await db
-        .select({ doc: schema.documents, uploader: schema.users.name, size: schema.documentFiles.sizeBytes })
-        .from(schema.documents)
-        .leftJoin(schema.users, eq(schema.users.id, schema.documents.uploadedBy))
-        .leftJoin(schema.documentFiles, eq(schema.documentFiles.documentId, schema.documents.id))
-        .where(and(eq(schema.documents.id, current.documentId), eq(schema.documents.principalId, principalId)))
-        .limit(1)
-    : [];
-
   const reviewer = alias(schema.users, "reviewer");
-  const verifications = await db
-    .select({ v: schema.verificationRequests, reviewer: reviewer.name, ref: schema.verificationReferences.version })
-    .from(schema.verificationRequests)
-    .leftJoin(reviewer, eq(reviewer.id, schema.verificationRequests.reviewedBy))
-    .leftJoin(schema.verificationReferences, eq(schema.verificationReferences.id, schema.verificationRequests.referenceId))
-    .where(and(eq(schema.verificationRequests.principalId, principalId), eq(schema.verificationRequests.subjectType, "watcher"), eq(schema.verificationRequests.subjectId, watcher.id)))
-    .orderBy(desc(schema.verificationRequests.createdAt));
-
   const entityIds = [watcher.id, ...mine.map((a) => a.id)];
-  const history = await db
-    .select({ log: schema.auditLogs, userName: schema.users.name })
-    .from(schema.auditLogs)
-    .leftJoin(schema.users, eq(schema.users.id, schema.auditLogs.userId))
-    .where(and(eq(schema.auditLogs.principalId, principalId), inArray(schema.auditLogs.entityId, entityIds)))
-    .orderBy(desc(schema.auditLogs.createdAt))
-    .limit(25);
+  const [[document], verifications, history] = await Promise.all([
+    current?.documentId
+      ? db
+          .select({ doc: schema.documents, uploader: schema.users.name, size: schema.documentFiles.sizeBytes })
+          .from(schema.documents)
+          .leftJoin(schema.users, eq(schema.users.id, schema.documents.uploadedBy))
+          .leftJoin(schema.documentFiles, eq(schema.documentFiles.documentId, schema.documents.id))
+          .where(and(eq(schema.documents.id, current.documentId), eq(schema.documents.principalId, principalId)))
+          .limit(1)
+      : Promise.resolve([]),
+    db
+      .select({ v: schema.verificationRequests, reviewer: reviewer.name, ref: schema.verificationReferences.version })
+      .from(schema.verificationRequests)
+      .leftJoin(reviewer, eq(reviewer.id, schema.verificationRequests.reviewedBy))
+      .leftJoin(schema.verificationReferences, eq(schema.verificationReferences.id, schema.verificationRequests.referenceId))
+      .where(and(eq(schema.verificationRequests.principalId, principalId), eq(schema.verificationRequests.subjectType, "watcher"), eq(schema.verificationRequests.subjectId, watcher.id)))
+      .orderBy(desc(schema.verificationRequests.createdAt)),
+    db
+      .select({ log: schema.auditLogs, userName: schema.users.name })
+      .from(schema.auditLogs)
+      .leftJoin(schema.users, eq(schema.users.id, schema.auditLogs.userId))
+      .where(and(eq(schema.auditLogs.principalId, principalId), inArray(schema.auditLogs.entityId, entityIds)))
+      .orderBy(desc(schema.auditLogs.createdAt))
+      .limit(25),
+  ]);
 
   const base = workspacePath(principalId, electionId, "watchers");
   const manage = can(user.role, "watchers", "manage");

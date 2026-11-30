@@ -24,13 +24,38 @@ export default async function PersonPage({ params, searchParams }: PageProps<"/w
   const { user } = await requireWorkspace(principalId, electionId, "machinery");
   const scope = { principalId, electionId };
   if (!/^[0-9a-f-]{36}$/i.test(personId)) notFound();
-  const visible = await visiblePersonnelIds(user, scope);
+  const [visible, person] = await Promise.all([visiblePersonnelIds(user, scope), getPerson(scope, personId)]);
   if (visible && !visible.has(personId)) notFound();
-  const person = await getPerson(scope, personId);
   if (!person) notFound();
 
   const db = await getDb();
-  const [levels, geo, skeleton] = await Promise.all([getLevels(scope), getGeography(), getRosterSkeleton(scope)]);
+  const reviewer = alias(schema.users, "reviewer");
+  // Everything below depends only on the person, so it is read in one parallel batch.
+  const [levels, geo, skeleton, reports, verifications, history, duplicateOf, options] = await Promise.all([
+    getLevels(scope),
+    getGeography(),
+    getRosterSkeleton(scope),
+    db
+      .select({ id: schema.personnel.id, fullName: schema.personnel.fullName, status: schema.personnel.status, levelId: schema.personnel.levelId })
+      .from(schema.personnel)
+      .where(and(eq(schema.personnel.principalId, principalId), eq(schema.personnel.electionId, electionId), eq(schema.personnel.superiorId, person.id))),
+    db
+      .select({ v: schema.verificationRequests, reviewer: reviewer.name, ref: schema.verificationReferences.version })
+      .from(schema.verificationRequests)
+      .leftJoin(reviewer, eq(reviewer.id, schema.verificationRequests.reviewedBy))
+      .leftJoin(schema.verificationReferences, eq(schema.verificationReferences.id, schema.verificationRequests.referenceId))
+      .where(and(eq(schema.verificationRequests.principalId, principalId), eq(schema.verificationRequests.subjectType, "personnel"), eq(schema.verificationRequests.subjectId, person.id)))
+      .orderBy(desc(schema.verificationRequests.createdAt)),
+    db
+      .select({ log: schema.auditLogs, userName: schema.users.name })
+      .from(schema.auditLogs)
+      .leftJoin(schema.users, eq(schema.users.id, schema.auditLogs.userId))
+      .where(and(eq(schema.auditLogs.principalId, principalId), eq(schema.auditLogs.entityId, person.id)))
+      .orderBy(desc(schema.auditLogs.createdAt))
+      .limit(20),
+    person.duplicateOfId ? getPerson(scope, person.duplicateOfId) : Promise.resolve(null),
+    can(user.role, "machinery", "manage") ? personOptions(user, scope) : Promise.resolve(null),
+  ]);
   const level = levels.find((l) => l.id === person.levelId);
   const brgy = person.barangayId ? geo.barangays.find((b) => b.id === person.barangayId) : null;
 
@@ -44,30 +69,6 @@ export default async function PersonPage({ params, searchParams }: PageProps<"/w
   const chainPeople = await getPeopleByIds(scope, chainIds);
   const chain = chainIds.map((id) => chainPeople.find((p) => p.id === id)!).filter(Boolean);
 
-  const reports = await db
-    .select({ id: schema.personnel.id, fullName: schema.personnel.fullName, status: schema.personnel.status, levelId: schema.personnel.levelId })
-    .from(schema.personnel)
-    .where(and(eq(schema.personnel.principalId, principalId), eq(schema.personnel.electionId, electionId), eq(schema.personnel.superiorId, person.id)));
-
-  const reviewer = alias(schema.users, "reviewer");
-  const verifications = await db
-    .select({ v: schema.verificationRequests, reviewer: reviewer.name, ref: schema.verificationReferences.version })
-    .from(schema.verificationRequests)
-    .leftJoin(reviewer, eq(reviewer.id, schema.verificationRequests.reviewedBy))
-    .leftJoin(schema.verificationReferences, eq(schema.verificationReferences.id, schema.verificationRequests.referenceId))
-    .where(and(eq(schema.verificationRequests.principalId, principalId), eq(schema.verificationRequests.subjectType, "personnel"), eq(schema.verificationRequests.subjectId, person.id)))
-    .orderBy(desc(schema.verificationRequests.createdAt));
-
-  const history = await db
-    .select({ log: schema.auditLogs, userName: schema.users.name })
-    .from(schema.auditLogs)
-    .leftJoin(schema.users, eq(schema.users.id, schema.auditLogs.userId))
-    .where(and(eq(schema.auditLogs.principalId, principalId), eq(schema.auditLogs.entityId, person.id)))
-    .orderBy(desc(schema.auditLogs.createdAt))
-    .limit(20);
-
-  const duplicateOf = person.duplicateOfId ? await getPerson(scope, person.duplicateOfId) : null;
-  const options = can(user.role, "machinery", "manage") ? await personOptions(user, scope) : null;
   const base = workspacePath(principalId, electionId, "machinery");
   const levelTitle = (id: string) => levels.find((l) => l.id === id)?.title ?? "";
 

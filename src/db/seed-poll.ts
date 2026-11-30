@@ -1,10 +1,11 @@
 import { and, eq } from "drizzle-orm";
-import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
+import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import * as schema from "./schema";
 import { rng } from "./seed-machinery";
 import { rakeWeights, runQc, type Question } from "../lib/poll-logic";
 
-type DB = PostgresJsDatabase<typeof schema>;
+/** Any Postgres driver: postgres.js at build time, node-postgres at runtime, PGlite in demo mode. */
+type DB = PgDatabase<PgQueryResultHKT, typeof schema>;
 
 /**
  * Fictional polling data for Principal A: one research project with a

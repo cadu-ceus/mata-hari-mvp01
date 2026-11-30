@@ -6,6 +6,7 @@ import type { Survey, SurveyResponse, SurveyWave, User } from "@/db/schema";
 import type { Scope } from "./machinery";
 import { requireWorkspace, workspacePath } from "./access";
 import { WAVE_STATUS_META, rakeWeights, type Question } from "./poll-logic";
+import { cacheByScope } from "./request-cache";
 
 /**
  * Scoped data loaders for The Poll. Callers must have passed
@@ -22,10 +23,10 @@ export async function requireResearch(principalId: string, electionId: string) {
 const inScope = <T extends { principalId: unknown; electionId: unknown }>(t: T, scope: Scope) =>
   and(eq(t.principalId as never, scope.principalId), eq(t.electionId as never, scope.electionId));
 
-export async function getSurveys(scope: Scope) {
+export const getSurveys = cacheByScope(async function getSurveys(scope: Scope) {
   const db = await getDb();
   return db.select().from(schema.surveys).where(inScope(schema.surveys, scope)).orderBy(desc(schema.surveys.createdAt));
-}
+});
 
 export async function getSurvey(scope: Scope, id: string) {
   const db = await getDb();
@@ -37,7 +38,7 @@ export async function getSurvey(scope: Scope, id: string) {
   return row ?? null;
 }
 
-export async function getQuestions(scope: Scope, surveyId: string): Promise<(Question & { id: string; sequence: number; version: number })[]> {
+export const getQuestions = cacheByScope(async function getQuestions(scope: Scope, surveyId: string): Promise<(Question & { id: string; sequence: number; version: number })[]> {
   const db = await getDb();
   const rows = await db
     .select()
@@ -45,16 +46,16 @@ export async function getQuestions(scope: Scope, surveyId: string): Promise<(Que
     .where(and(eq(schema.surveyQuestions.surveyId, surveyId), eq(schema.surveyQuestions.principalId, scope.principalId)))
     .orderBy(asc(schema.surveyQuestions.sequence));
   return rows.map((q) => ({ ...q, condition: q.condition ?? null }));
-}
+});
 
-export async function getWaves(scope: Scope, surveyId?: string) {
+export const getWaves = cacheByScope(async function getWaves(scope: Scope, surveyId?: string) {
   const db = await getDb();
   return db
     .select()
     .from(schema.surveyWaves)
     .where(surveyId ? and(inScope(schema.surveyWaves, scope), eq(schema.surveyWaves.surveyId, surveyId)) : inScope(schema.surveyWaves, scope))
     .orderBy(asc(schema.surveyWaves.sequence));
-}
+});
 
 export async function getWave(scope: Scope, id: string) {
   const db = await getDb();
@@ -66,10 +67,10 @@ export async function getWave(scope: Scope, id: string) {
   return row ?? null;
 }
 
-export async function getEnumerators(scope: Scope) {
+export const getEnumerators = cacheByScope(async function getEnumerators(scope: Scope) {
   const db = await getDb();
   return db.select().from(schema.enumerators).where(inScope(schema.enumerators, scope)).orderBy(asc(schema.enumerators.code));
-}
+});
 
 /** The enumerator record linked to a signed-in enumerator account, if any. */
 export async function enumeratorForUser(scope: Scope, user: User) {
@@ -97,12 +98,19 @@ export async function getResponses(scope: Scope, waveId: string, opts: { enumera
     .orderBy(asc(schema.surveyResponses.collectedAt));
 }
 
+/** Surveys of the election and the selected survey's waves (one parallel round trip). */
+async function loadSurveyAndWaves(scope: Scope, surveyId?: string | null) {
+  const [surveys, allWaves] = await Promise.all([getSurveys(scope), getWaves(scope)]);
+  const survey = surveys.find((s) => s.id === surveyId) ?? surveys[0] ?? null;
+  const waves = survey ? allWaves.filter((w) => w.surveyId === survey.id) : [];
+  return { surveys, survey, waves };
+}
+
 /** Everything the module pages need for one survey: waves, questions and responses. */
 export async function loadSurvey(scope: Scope, surveyId?: string | null) {
-  const surveys = await getSurveys(scope);
-  const survey = surveys.find((s) => s.id === surveyId) ?? surveys[0] ?? null;
+  const { surveys, survey, waves } = await loadSurveyAndWaves(scope, surveyId);
   if (!survey) return { surveys, survey: null, questions: [], waves: [] as SurveyWave[] };
-  const [questions, waves] = await Promise.all([getQuestions(scope, survey.id), getWaves(scope, survey.id)]);
+  const questions = await getQuestions(scope, survey.id);
   return { surveys, survey, questions, waves };
 }
 
@@ -179,10 +187,12 @@ export type SurveyWithWaves = Survey & { waves: SurveyWave[] };
 
 /** Survey, wave and that wave's responses selected by ?survey= and ?wave=. */
 export async function loadWaveContext(scope: Scope, sp: { survey?: string | string[]; wave?: string | string[] }, opts: { enumeratorId?: string } = {}) {
-  const ctx = await loadSurvey(scope, typeof sp.survey === "string" ? sp.survey : null);
-  const wave = pickWave(ctx.waves, typeof sp.wave === "string" ? sp.wave : null);
-  const responses = wave ? await getResponses(scope, wave.id, opts) : [];
-  return { ...ctx, wave, responses };
+  const { surveys, survey, waves } = await loadSurveyAndWaves(scope, typeof sp.survey === "string" ? sp.survey : null);
+  if (!survey) return { surveys, survey: null, questions: [], waves: [] as SurveyWave[], wave: null, responses: [] as SurveyResponse[] };
+  const wave = pickWave(waves, typeof sp.wave === "string" ? sp.wave : null);
+  // Questions and responses only depend on the survey and wave, so they load together.
+  const [questions, responses] = await Promise.all([getQuestions(scope, survey.id), wave ? getResponses(scope, wave.id, opts) : Promise.resolve([] as SurveyResponse[])]);
+  return { surveys, survey, questions, waves, wave, responses };
 }
 
 export function pickerSelects(ctx: { surveys: Survey[]; survey: Survey | null; waves: SurveyWave[]; wave: SurveyWave | null }) {

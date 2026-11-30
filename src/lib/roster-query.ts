@@ -1,5 +1,6 @@
 import "server-only";
 import { and, asc, eq, ilike, inArray, or, type SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { getDb, schema } from "@/db";
 import type { User } from "@/db/schema";
 import { getGeography, visiblePersonnelIds, type Scope } from "./machinery";
@@ -46,42 +47,37 @@ export async function queryRoster(user: User, scope: Scope, f: RosterFilters) {
   if (f.verification && schema.verificationStatusEnum.enumValues.includes(f.verification as never))
     conds.push(eq(schema.personnel.verificationStatus, f.verification as never));
   if (f.leader && UUID.test(f.leader)) conds.push(eq(schema.personnel.superiorId, f.leader));
-  const geo = await getGeography();
+  const [geo, visible] = await Promise.all([getGeography(), visiblePersonnelIds(user, scope)]);
   if (f.barangay && UUID.test(f.barangay)) conds.push(eq(schema.personnel.barangayId, f.barangay));
   else if (f.city && UUID.test(f.city)) {
     const ids = geo.barangays.filter((b) => b.cityId === f.city).map((b) => b.id);
     conds.push(ids.length ? inArray(schema.personnel.barangayId, ids) : eq(schema.personnel.id, "00000000-0000-0000-0000-000000000000"));
   }
 
+  // Superior names come from a self-join, so the whole roster is one query.
+  const superior = alias(schema.personnel, "superior");
   const rows = await db
     .select({
       p: schema.personnel,
       level: schema.hierarchyLevels.title,
       levelRank: schema.hierarchyLevels.rank,
+      superiorName: superior.fullName,
     })
     .from(schema.personnel)
     .innerJoin(schema.hierarchyLevels, eq(schema.hierarchyLevels.id, schema.personnel.levelId))
+    .leftJoin(superior, and(eq(superior.id, schema.personnel.superiorId), eq(superior.principalId, scope.principalId)))
     .where(and(...conds))
     .orderBy(asc(schema.hierarchyLevels.rank), asc(schema.personnel.fullName));
 
-  const visible = await visiblePersonnelIds(user, scope);
   const filtered = visible ? rows.filter((r) => visible.has(r.p.id)) : rows;
 
-  // Resolve superior names and geography labels.
-  const superiorIds = Array.from(new Set(filtered.map((r) => r.p.superiorId).filter(Boolean))) as string[];
-  const superiors = superiorIds.length
-    ? await db
-        .select({ id: schema.personnel.id, fullName: schema.personnel.fullName })
-        .from(schema.personnel)
-        .where(and(eq(schema.personnel.principalId, scope.principalId), inArray(schema.personnel.id, superiorIds)))
-    : [];
-  const supName = new Map(superiors.map((s) => [s.id, s.fullName]));
+  // Resolve geography labels.
   const brgy = new Map(geo.barangays.map((b) => [b.id, b]));
   return filtered.map((r) => ({
     ...r.p,
     level: r.level,
     levelRank: r.levelRank,
-    superiorName: r.p.superiorId ? supName.get(r.p.superiorId) ?? null : null,
+    superiorName: r.p.superiorId ? r.superiorName ?? null : null,
     barangay: r.p.barangayId ? brgy.get(r.p.barangayId)?.name ?? null : null,
     city: r.p.barangayId ? brgy.get(r.p.barangayId)?.city ?? null : null,
   }));

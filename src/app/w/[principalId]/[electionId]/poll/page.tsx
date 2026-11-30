@@ -22,7 +22,7 @@ export default async function PollOverview({ params, searchParams }: PageProps<"
 
   if (user.role === "enumerator") return <EnumeratorHome scope={scope} sp={sp} base={base} user={user} />;
 
-  const ctx = await loadWaveContext(scope, sp);
+  const [ctx, enumerators] = await Promise.all([loadWaveContext(scope, sp), getEnumerators(scope)]);
   const { survey, wave, responses } = ctx;
   if (!survey || !wave) {
     return (
@@ -37,7 +37,6 @@ export default async function PollOverview({ params, searchParams }: PageProps<"
   }
   const s = waveStats(wave, responses);
   const progress = dailyProgress(wave, responses);
-  const enumerators = await getEnumerators(scope);
   const flagCounts = (Object.keys(QC_FLAG_META) as QcFlag[])
     .map((f) => ({ flag: f, n: responses.filter((r) => r.qcStatus === "flagged" && r.qcFlags.includes(f)).length }))
     .filter((x) => x.n > 0);

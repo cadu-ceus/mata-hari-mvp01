@@ -13,8 +13,8 @@ export default async function EnumeratorsPage({ params, searchParams }: PageProp
   const sp = await searchParams;
   await requireResearch(principalId, electionId);
   const scope = { principalId, electionId };
-  const ctx = await loadWaveContext(scope, sp);
-  const report = enumeratorReport(await getEnumerators(scope), ctx.responses).sort((a, b) => b.issueRate - a.issueRate);
+  const [ctx, enumerators] = await Promise.all([loadWaveContext(scope, sp), getEnumerators(scope)]);
+  const report = enumeratorReport(enumerators, ctx.responses).sort((a, b) => b.issueRate - a.issueRate);
   const min = ctx.wave?.minDurationSeconds ?? 240;
   return (
     <>

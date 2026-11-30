@@ -7,8 +7,7 @@ import { getGeography, getLevels, visiblePersonnelIds, type Scope } from "./mach
 /** Options for position, superior and barangay pickers. */
 export async function personOptions(user: User, scope: Scope) {
   const db = await getDb();
-  const levels = await getLevels(scope);
-  const visible = await visiblePersonnelIds(user, scope);
+  const [levels, visible, geo] = await Promise.all([getLevels(scope), visiblePersonnelIds(user, scope), getGeography()]);
   const leaderLevelIds = levels.filter((l) => l.isLeadership).map((l) => l.id);
   const people = leaderLevelIds.length
     ? await db
@@ -23,7 +22,6 @@ export async function personOptions(user: User, scope: Scope) {
           ),
         )
     : [];
-  const geo = await getGeography();
   const brgy = new Map(geo.barangays.map((b) => [b.id, b]));
   const rank = new Map(levels.map((l) => [l.id, l.rank]));
   return {

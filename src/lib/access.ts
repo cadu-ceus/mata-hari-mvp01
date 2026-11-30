@@ -28,14 +28,19 @@ export async function requireUser(): Promise<User> {
   return user;
 }
 
-export async function accessiblePrincipalIds(user: User): Promise<string[] | "all"> {
-  if (GLOBAL_ROLES.includes(user.role)) return "all";
+/** Principal grants of one user, read once per request. */
+const principalGrants = cache(async (userId: string): Promise<string[]> => {
   const db = await getDb();
   const rows = await db
     .select({ id: schema.userPrincipalAccess.principalId })
     .from(schema.userPrincipalAccess)
-    .where(eq(schema.userPrincipalAccess.userId, user.id));
+    .where(eq(schema.userPrincipalAccess.userId, userId));
   return rows.map((r) => r.id);
+});
+
+export async function accessiblePrincipalIds(user: User): Promise<string[] | "all"> {
+  if (GLOBAL_ROLES.includes(user.role)) return "all";
+  return principalGrants(user.id);
 }
 
 export async function listAccessiblePrincipals(user: User) {
@@ -74,21 +79,29 @@ export type Workspace = { user: User; principal: Principal; election: Election }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const loadWorkspace = cache(async (principalId: string, electionId: string): Promise<Workspace> => {
-  const user = await requireUser();
-  if (!UUID.test(principalId) || !UUID.test(electionId)) notFound();
-  try {
-    await assertPrincipalAccess(user, principalId);
-  } catch {
-    // Do not reveal whether the principal exists.
+  const session = await readSession();
+  if (!session) redirect("/login");
+  if (!UUID.test(principalId) || !UUID.test(electionId)) {
+    await requireUser();
     notFound();
   }
+  // One database round trip instead of four: the user, their grants, the principal
+  // and the election are read together. Nothing is returned or rendered until the
+  // user and the principal grant have been checked below.
   const db = await getDb();
-  const [principal] = await db.select().from(schema.principals).where(eq(schema.principals.id, principalId)).limit(1);
-  const [election] = await db
-    .select()
-    .from(schema.elections)
-    .where(and(eq(schema.elections.id, electionId), eq(schema.elections.principalId, principalId)))
-    .limit(1);
+  const [user, grants, [principal], [election]] = await Promise.all([
+    getCurrentUser(),
+    principalGrants(session.uid),
+    db.select().from(schema.principals).where(eq(schema.principals.id, principalId)).limit(1),
+    db
+      .select()
+      .from(schema.elections)
+      .where(and(eq(schema.elections.id, electionId), eq(schema.elections.principalId, principalId)))
+      .limit(1),
+  ]);
+  if (!user) redirect("/login");
+  // Do not reveal whether the principal exists.
+  if (!GLOBAL_ROLES.includes(user.role) && !grants.includes(principalId)) notFound();
   if (!principal || !election) notFound();
   return { user, principal, election };
 });

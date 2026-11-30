@@ -2,20 +2,22 @@ import "server-only";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { Personnel, User } from "@/db/schema";
+import { cache } from "react";
+import { cacheByScope } from "./request-cache";
 
 export type Scope = { principalId: string; electionId: string };
 
-export async function getLevels(scope: Scope) {
+export const getLevels = cacheByScope(async function getLevels(scope: Scope) {
   const db = await getDb();
   return db
     .select()
     .from(schema.hierarchyLevels)
     .where(and(eq(schema.hierarchyLevels.principalId, scope.principalId), eq(schema.hierarchyLevels.electionId, scope.electionId)))
     .orderBy(asc(schema.hierarchyLevels.rank));
-}
+});
 
 /** Geography used by this election: cities and barangays of the provinces present in the roster or region. */
-export async function getGeography() {
+export const getGeography = cache(async function getGeography() {
   const db = await getDb();
   const all = await db.select().from(schema.geographicUnits);
   const byId = new Map(all.map((g) => [g.id, g]));
@@ -31,10 +33,10 @@ export async function getGeography() {
     .filter((g) => g.level === "city_municipality")
     .map((c) => ({ id: c.id, name: c.name, province: c.parentId ? byId.get(c.parentId)?.name ?? "" : "" }));
   return { barangays, cities, byId };
-}
+});
 
 /** Everyone in the election project (light columns), used for trees and scoping. */
-export async function getRosterSkeleton(scope: Scope) {
+export const getRosterSkeleton = cacheByScope(async function getRosterSkeleton(scope: Scope) {
   const db = await getDb();
   return db
     .select({
@@ -45,7 +47,7 @@ export async function getRosterSkeleton(scope: Scope) {
     })
     .from(schema.personnel)
     .where(and(eq(schema.personnel.principalId, scope.principalId), eq(schema.personnel.electionId, scope.electionId)));
-}
+});
 
 export function descendants(skeleton: { id: string; superiorId: string | null }[], rootId: string) {
   const children = new Map<string, string[]>();

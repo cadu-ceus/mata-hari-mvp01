@@ -2,6 +2,7 @@ import "server-only";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { getGeography, type Scope } from "./machinery";
+import { cacheByScope } from "./request-cache";
 import { DEFAULT_LEGAL_REFERENCE, DEFAULT_REQUIREMENTS, detectExceptions, type RulesLite } from "./watcher-logic";
 
 /**
@@ -9,7 +10,7 @@ import { DEFAULT_LEGAL_REFERENCE, DEFAULT_REQUIREMENTS, detectExceptions, type R
  * requireWorkspace()/loadWorkspace() for the same principal and election.
  */
 
-export async function getRules(scope: Scope) {
+export const getRules = cacheByScope(async function getRules(scope: Scope) {
   const db = await getDb();
   const [row] = await db
     .select()
@@ -30,16 +31,16 @@ export async function getRules(scope: Scope) {
       updatedAt: new Date(0),
     }
   );
-}
+});
 
-export async function getVersions(scope: Scope) {
+export const getVersions = cacheByScope(async function getVersions(scope: Scope) {
   const db = await getDb();
   return db
     .select()
     .from(schema.precinctVersions)
     .where(and(eq(schema.precinctVersions.principalId, scope.principalId), eq(schema.precinctVersions.electionId, scope.electionId)))
     .orderBy(desc(schema.precinctVersions.createdAt));
-}
+});
 
 export async function getCurrentVersion(scope: Scope) {
   return (await getVersions(scope)).find((v) => v.isCurrent) ?? null;
@@ -48,7 +49,7 @@ export async function getCurrentVersion(scope: Scope) {
 export type ClusterRow = Awaited<ReturnType<typeof getClusters>>[number];
 
 /** Clustered precincts of one version with voting center and locality. */
-export async function getClusters(scope: Scope, versionId: string) {
+export const getClusters = cacheByScope(async function getClusters(scope: Scope, versionId: string) {
   const db = await getDb();
   const [rows, geo] = await Promise.all([
     db
@@ -88,16 +89,16 @@ export async function getClusters(scope: Scope, versionId: string) {
       label: `${r.clusterCode} · ${r.votingCenter}${r.pollingPlace ? `, ${r.pollingPlace}` : ""}`,
     };
   });
-}
+});
 
-export async function getWatchers(scope: Scope) {
+export const getWatchers = cacheByScope(async function getWatchers(scope: Scope) {
   const db = await getDb();
   return db
     .select()
     .from(schema.watchers)
     .where(and(eq(schema.watchers.principalId, scope.principalId), eq(schema.watchers.electionId, scope.electionId)))
     .orderBy(asc(schema.watchers.watcherId));
-}
+});
 
 export async function getWatcher(scope: Scope, id: string) {
   const db = await getDb();
@@ -109,17 +110,17 @@ export async function getWatcher(scope: Scope, id: string) {
   return w ?? null;
 }
 
-export async function getAppointments(scope: Scope) {
+export const getAppointments = cacheByScope(async function getAppointments(scope: Scope) {
   const db = await getDb();
   return db
     .select()
     .from(schema.watcherAppointments)
     .where(and(eq(schema.watcherAppointments.principalId, scope.principalId), eq(schema.watcherAppointments.electionId, scope.electionId)))
     .orderBy(desc(schema.watcherAppointments.updatedAt));
-}
+});
 
 /** Everything the dashboard, matrix, reports and exception list need, in one pass. */
-export async function loadWatchersModule(scope: Scope) {
+export const loadWatchersModule = cacheByScope(async function loadWatchersModule(scope: Scope) {
   const [rules, versions, watchers, appointments, geo] = await Promise.all([
     getRules(scope),
     getVersions(scope),
@@ -136,7 +137,7 @@ export async function loadWatchersModule(scope: Scope) {
     rules: rules as RulesLite,
   });
   return { rules, versions, current, clusters, watchers, appointments, exceptions, geo };
-}
+});
 
 /** Next Watcher ID for a principal, e.g. WCH-A-00042. */
 export async function nextWatcherIds(scope: Scope, principalCode: string, count: number) {

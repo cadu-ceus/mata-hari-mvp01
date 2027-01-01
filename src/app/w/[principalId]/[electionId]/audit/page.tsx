@@ -1,6 +1,8 @@
 import Link from "next/link";
-import { and, desc, eq, isNull, or } from "drizzle-orm";
+import { and, desc, eq, isNull, or, like } from "drizzle-orm";
 import { getDb, schema } from "@/db";
+import { DEMO_EMAIL_DOMAIN } from "@/db/seed";
+import { isDemoUser } from "@/lib/accounts";
 import { requireWorkspace, workspacePath } from "@/lib/access";
 import { PageHeader } from "@/components/page-header";
 import { Card } from "@/components/ui/card";
@@ -15,13 +17,16 @@ const FILTERS = ["all", "system", "machinery", "watchers", "poll", "verifier"] a
 export default async function AuditPage({ params, searchParams }: PageProps<"/w/[principalId]/[electionId]/audit">) {
   const { principalId, electionId } = await params;
   const sp = await searchParams;
-  await requireWorkspace(principalId, electionId, "audit");
+  const { user } = await requireWorkspace(principalId, electionId, "audit");
   const filter = (FILTERS.find((f) => f === sp.module) ?? "all") as (typeof FILTERS)[number];
   const db = await getDb();
 
   const scope = or(
     and(eq(schema.auditLogs.principalId, principalId), eq(schema.auditLogs.electionId, electionId)),
-    isNull(schema.auditLogs.principalId),
+    // Demo accounts do not see system events about real people's accounts.
+    isDemoUser(user)
+      ? and(isNull(schema.auditLogs.principalId), like(schema.users.email, `%@${DEMO_EMAIL_DOMAIN}`))
+      : isNull(schema.auditLogs.principalId),
   );
   const rows = await db
     .select({ log: schema.auditLogs, userName: schema.users.name })

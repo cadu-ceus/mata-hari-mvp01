@@ -2,15 +2,15 @@
 
 import { useActionState, useState } from "react";
 import { ArrowRight, KeyRound, Loader2 } from "lucide-react";
-import { signIn, type SignInState } from "./actions";
+import { signInDemo, type DemoState } from "./actions";
 import { Avatar } from "@/components/ui/avatar";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
-type Account = { id: string; name: string; title: string; roleLabel: string; roleDescription: string };
+type Account = { id: string; name: string; roleLabel: string; roleDescription: string };
 
-export function LoginForm({ accounts, requireCode }: { accounts: Account[]; requireCode: boolean }) {
-  const [state, action, pending] = useActionState<SignInState, FormData>(signIn, {});
+export function DemoForm({ accounts, requireCode }: { accounts: Account[]; requireCode: boolean }) {
+  const [state, action, pending] = useActionState<DemoState, FormData>(signInDemo, {});
   const [code, setCode] = useState("");
   const [chosen, setChosen] = useState<string | null>(null);
 
@@ -61,8 +61,7 @@ export function LoginForm({ accounts, requireCode }: { accounts: Account[]; requ
       </div>
       {state.error && <p className="rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad">{state.error}</p>}
       <p className="text-xs text-muted">
-        Demo accounts replace real logins for this prototype. Production will use secure email sign-in with
-        role-based access.
+        Every person here is made up. Demo accounts share the sample data but cannot see or manage real accounts.
       </p>
     </form>
   );

@@ -1,30 +1,30 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { eq } from "drizzle-orm";
-import { getDb, schema } from "@/db";
-import { createSession, destroySession } from "@/lib/session";
-import { logAudit } from "@/lib/audit";
+import { getDb } from "@/db";
+import { getCurrentUser } from "@/lib/access";
+import { AccountError, checkLoginCode, isDemoUser } from "@/lib/accounts";
+import { clearToken, createSession, destroySession, readToken } from "@/lib/session";
 
-export type SignInState = { error?: string };
+export type CodeState = { error?: string };
 
-export async function signIn(_prev: SignInState, formData: FormData): Promise<SignInState> {
-  const uid = String(formData.get("uid") ?? "");
-  const code = String(formData.get("code") ?? "");
-  const required = process.env.DEMO_ACCESS_CODE;
-  if (required && code.trim() !== required) {
-    return { error: "That access code is not right. Ask the Minokawa team for the current code." };
+export async function submitCode(_prev: CodeState, formData: FormData): Promise<CodeState> {
+  const waiting = await readToken("code");
+  if (!waiting) redirect("/login?notice=expired");
+  try {
+    const code = String(formData.get("code") ?? "").replace(/\s/g, "");
+    await checkLoginCode(await getDb(), waiting.uid, code, waiting.setupSecret);
+  } catch (e) {
+    if (e instanceof AccountError) return { error: e.message };
+    throw e;
   }
-  const db = await getDb();
-  const [user] = await db.select().from(schema.users).where(eq(schema.users.id, uid)).limit(1);
-  if (!user || !user.isActive) return { error: "That account is not available." };
-  await db.update(schema.users).set({ lastSignInAt: new Date() }).where(eq(schema.users.id, uid));
-  await logAudit(db, { userId: uid, module: "system", action: "auth.sign_in", summary: `${user.name} signed in` });
-  await createSession(uid);
+  await clearToken("code");
+  await createSession(waiting.uid);
   redirect("/");
 }
 
 export async function signOut() {
+  const user = await getCurrentUser();
   await destroySession();
-  redirect("/login");
+  redirect(user && isDemoUser(user) ? "/demo" : "/login");
 }

@@ -1,69 +1,42 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
-import { asc } from "drizzle-orm";
-import { getDb, schema } from "@/db";
+import { AuthShell, GoogleButton } from "@/components/auth-shell";
+import { Notice } from "@/components/auth-ui";
 import { getCurrentUser } from "@/lib/access";
-import { Logo } from "@/components/logo";
-import { PrototypeBanner } from "@/components/prototype-banner";
-import { LoginForm } from "./login-form";
-import { ROLE_DESCRIPTIONS, ROLE_LABELS } from "@/lib/roles";
+import { demoPageOpen } from "@/lib/demo";
+import { googleConfig } from "@/lib/google";
 
-export const metadata = { title: "Sign in" };
+export const metadata = { title: "Log in" };
 
-export default async function LoginPage() {
+const NOTICES: Record<string, string> = {
+  declined: "An administrator declined this request. Ask the person who invited you if you think that is a mistake.",
+  inactive: "This account is turned off. Ask your administrator.",
+  expired: "That took too long. Please log in again.",
+  failed: "Google could not confirm your account. Please try again.",
+};
+
+export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   if (await getCurrentUser()) redirect("/");
-  const db = await getDb();
-  const users = await db.select().from(schema.users).orderBy(asc(schema.users.createdAt));
-  const accounts = users
-    .filter((u) => u.isActive)
-    .map((u) => ({
-      id: u.id,
-      name: u.name,
-      title: u.title ?? ROLE_LABELS[u.role],
-      roleLabel: ROLE_LABELS[u.role],
-      roleDescription: ROLE_DESCRIPTIONS[u.role],
-    }));
-
+  const { notice } = await searchParams;
+  const text = typeof notice === "string" && Object.hasOwn(NOTICES, notice) ? NOTICES[notice] : null;
   return (
-    <div className="flex min-h-screen flex-col">
-      <PrototypeBanner />
-      <div className="grid flex-1 lg:grid-cols-[1fr_1.2fr]">
-        <aside className="relative hidden overflow-hidden bg-sidebar p-10 text-white lg:flex lg:flex-col">
-          <div className="pointer-events-none absolute -right-40 -top-40 h-[28rem] w-[28rem] rounded-full bg-indigo-600/30 blur-3xl" />
-          <div className="pointer-events-none absolute -bottom-40 -left-20 h-[24rem] w-[24rem] rounded-full bg-sky-500/20 blur-3xl" />
-          <Logo subtle />
-          <div className="relative mt-auto max-w-md space-y-5">
-            <h1 className="text-3xl font-semibold leading-tight tracking-tight">
-              One secure command center for campaign administration.
-            </h1>
-            <p className="text-sidebar-fg">
-              Personnel, election watchers, polling and voter-registration verification, kept in separate principal
-              environments with human approval at every step.
-            </p>
-            <ul className="grid grid-cols-2 gap-3 text-sm text-sidebar-fg">
-              {["The Machinery", "The Watchers", "The Poll", "The Verifier"].map((m, i) => (
-                <li key={m} className="rounded-lg border border-white/10 bg-white/5 px-3 py-2">
-                  <span className="mr-2 font-mono text-xs text-sky-300">0{i + 1}</span>
-                  {m}
-                </li>
-              ))}
-            </ul>
-          </div>
-          <p className="relative mt-10 text-xs text-sidebar-fg/60">Developed for Minokawa · Mata Hari V2 architecture</p>
-        </aside>
-        <main className="flex items-start justify-center px-4 py-10 sm:px-8 lg:items-center">
-          <div className="w-full max-w-xl">
-            <div className="mb-8 lg:hidden">
-              <Logo />
-            </div>
-            <h2 className="text-2xl font-semibold tracking-tight">Sign in to the prototype</h2>
-            <p className="mt-1 text-sm text-muted">
-              Choose a demo account to see the system through that role. Each role sees different modules and
-              principals.
-            </p>
-            <LoginForm accounts={accounts} requireCode={Boolean(process.env.DEMO_ACCESS_CODE)} />
-          </div>
-        </main>
-      </div>
-    </div>
+    <AuthShell side="login" title="Log in" intro="Use the Gmail account an administrator approved.">
+      {text && <Notice tone="bad">{text}</Notice>}
+      <GoogleButton ready={googleConfig() !== null} />
+      <p className="text-center text-[15px] text-muted">
+        New to Mata Hari?{" "}
+        <Link href="/signup" className="font-medium text-brand hover:underline">
+          Sign up
+        </Link>
+      </p>
+      {demoPageOpen() && (
+        <p className="border-t border-border pt-5 text-center text-sm text-muted">
+          Only looking around?{" "}
+          <Link href="/demo" className="font-medium text-brand hover:underline">
+            Use a demo account
+          </Link>
+        </p>
+      )}
+    </AuthShell>
   );
 }

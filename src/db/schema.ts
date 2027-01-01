@@ -10,6 +10,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 
@@ -117,9 +118,41 @@ export const users = pgTable("users", {
   title: text("title"),
   role: roleEnum("role").notNull(),
   isActive: boolean("is_active").notNull().default(true),
+  /** Google's permanent id for this person. Empty for the demo accounts. */
+  googleSub: text("google_sub").unique(),
+  /** Login code (TOTP) secret, encrypted with a key derived from SESSION_SECRET. */
+  totpSecret: text("totp_secret"),
+  /** Last 30-second step accepted, so one code cannot be used twice. */
+  totpLastStep: integer("totp_last_step").notNull().default(0),
+  totpFailures: integer("totp_failures").notNull().default(0),
+  totpLockedUntil: timestamp("totp_locked_until", { withTimezone: true }),
   lastSignInAt: timestamp("last_sign_in_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}).enableRLS(); // No policies: only the app's own database role can read it, never Supabase's public API.
+
+/**
+ * People who signed up with Google and wait for an administrator. This is the
+ * human approval step for accounts. It is separate from approval_requests
+ * because a request belongs to no principal until an administrator picks one.
+ */
+export const accessRequests = pgTable(
+  "access_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    googleSub: text("google_sub").notNull(),
+    email: text("email").notNull(),
+    firstName: text("first_name").notNull(),
+    lastName: text("last_name").notNull(),
+    team: text("team").notNull(),
+    referredBy: text("referred_by").notNull(),
+    consentAt: timestamp("consent_at", { withTimezone: true }).notNull(),
+    status: approvalStatusEnum("status").notNull().default("pending"),
+    decidedBy: uuid("decided_by").references(() => users.id),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("access_requests_google_idx").on(t.googleSub), index("access_requests_status_idx").on(t.status)],
+).enableRLS();
 
 /** Which principal environments a user may enter. System admins and the DPO see all. */
 export const userPrincipalAccess = pgTable(
@@ -774,6 +807,7 @@ export type VerificationStatus = (typeof verificationStatusEnum.enumValues)[numb
 export type Principal = typeof principals.$inferSelect;
 export type Election = typeof elections.$inferSelect;
 export type User = typeof users.$inferSelect;
+export type AccessRequest = typeof accessRequests.$inferSelect;
 export type Personnel = typeof personnel.$inferSelect;
 export type HierarchyLevel = typeof hierarchyLevels.$inferSelect;
 export type PersonnelStatus = (typeof personnelStatusEnum.enumValues)[number];

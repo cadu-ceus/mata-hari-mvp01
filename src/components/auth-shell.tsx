@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { GoogleMark, Notice } from "./auth-ui";
 import { Logo } from "./logo";
 import { PrototypeBanner } from "./prototype-banner";
@@ -63,6 +64,11 @@ export function AuthShell({
               <p className="mt-2 text-pretty text-[15px] leading-relaxed text-muted">{intro}</p>
             </div>
             {children}
+            <p className="text-center text-sm">
+              <Link href="/privacy" className="text-muted hover:underline">
+                Privacy policy
+              </Link>
+            </p>
           </div>
         </main>
       </div>

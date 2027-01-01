@@ -7,13 +7,14 @@ import { Sidebar, type NavItem } from "@/components/sidebar";
 import { PrototypeBanner } from "@/components/prototype-banner";
 import { UserMenu } from "@/components/user-menu";
 import { approvableModules } from "@/lib/approvals";
+import { canManageAccounts } from "@/lib/accounts";
 
 export default async function WorkspaceLayout({ children, params }: LayoutProps<"/w/[principalId]/[electionId]">) {
   const { principalId, electionId } = await params;
   const { user, principal, election } = await loadWorkspace(principalId, electionId);
   const db = await getDb();
   const modulesForQueue = approvableModules(user.role);
-  const [elections, [{ n: pendingCount }]] = await Promise.all([
+  const [elections, [{ n: pendingCount }], [{ n: accountCount }]] = await Promise.all([
     db.select().from(schema.elections).where(eq(schema.elections.principalId, principalId)),
     modulesForQueue.length
       ? db
@@ -28,6 +29,9 @@ export default async function WorkspaceLayout({ children, params }: LayoutProps<
             ),
           )
       : Promise.resolve([{ n: 0 }]),
+    canManageAccounts(user)
+      ? db.select({ n: count() }).from(schema.accessRequests).where(eq(schema.accessRequests.status, "pending"))
+      : Promise.resolve([{ n: 0 }]),
   ]);
 
   const base = workspacePath(principalId, electionId);
@@ -39,7 +43,7 @@ export default async function WorkspaceLayout({ children, params }: LayoutProps<
     if (can(user.role, key)) items.push({ key, label: AREA_LABELS[key], href: `${base}/${key}`, section: "Modules" });
   }
   if (can(user.role, "audit")) items.push({ key: "audit", label: AREA_LABELS.audit, href: `${base}/audit`, section: "Governance" });
-  if (can(user.role, "users")) items.push({ key: "users", label: AREA_LABELS.users, href: `${base}/users`, section: "Governance" });
+  if (can(user.role, "users")) items.push({ key: "users", label: AREA_LABELS.users, href: `${base}/users`, badge: accountCount, section: "Governance" });
 
   return (
     <div className="min-h-screen">

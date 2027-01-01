@@ -2,6 +2,7 @@ import { asc } from "drizzle-orm";
 import { Check, Minus } from "lucide-react";
 import { getDb, schema } from "@/db";
 import { requireWorkspace } from "@/lib/access";
+import { canManageAccounts, canSeeAccounts, isDemoUser, listAccessRequests } from "@/lib/accounts";
 import { can, GLOBAL_ROLES, ROLE_LABELS, type Area } from "@/lib/roles";
 import type { Role } from "@/db/schema";
 import { PageHeader } from "@/components/page-header";
@@ -10,6 +11,7 @@ import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { timeAgo } from "@/lib/utils";
+import { AccessRequests, ManageAccount } from "./account-forms";
 
 export const metadata = { title: "Users and roles" };
 
@@ -25,13 +27,22 @@ const AREAS: { key: Area; label: string }[] = [
 
 export default async function UsersPage({ params }: PageProps<"/w/[principalId]/[electionId]/users">) {
   const { principalId, electionId } = await params;
-  await requireWorkspace(principalId, electionId, "users");
+  const { user: viewer } = await requireWorkspace(principalId, electionId, "users");
   const db = await getDb();
-  const [users, access, principals] = await Promise.all([
+  const manages = canManageAccounts(viewer);
+  // Demo accounts see the demo people only: real names and addresses stay with real administrators.
+  const seesAccounts = canSeeAccounts(viewer);
+  const [allUsers, access, principals, requests] = await Promise.all([
     db.select().from(schema.users).orderBy(asc(schema.users.createdAt)),
     db.select().from(schema.userPrincipalAccess),
     db.select().from(schema.principals).orderBy(asc(schema.principals.code)),
+    seesAccounts ? listAccessRequests(db) : [],
   ]);
+  const users = seesAccounts
+    ? [...allUsers.filter((u) => !isDemoUser(u)), ...allUsers.filter(isDemoUser)]
+    : allUsers.filter(isDemoUser);
+  const campaigns = principals.map((p) => ({ id: p.id, name: p.name }));
+  const scope = { principalId, electionId };
   const name = (id: string) => principals.find((p) => p.id === id)?.name ?? "?";
 
   return (
@@ -41,6 +52,22 @@ export default async function UsersPage({ params }: PageProps<"/w/[principalId]/
         title="Users and roles"
         description="Who can sign in, which principal environments they can enter and what each role is allowed to do."
       />
+      {seesAccounts && (
+        <AccessRequests
+          scope={scope}
+          campaigns={campaigns}
+          canDecide={manages}
+          requests={requests.map((r) => ({
+            id: r.id,
+            name: `${r.firstName} ${r.lastName}`,
+            email: r.email,
+            team: r.team,
+            referredBy: r.referredBy,
+            declined: r.status === "rejected",
+            when: timeAgo(r.createdAt),
+          }))}
+        />
+      )}
       <Card>
         <Table>
           <THead>
@@ -49,6 +76,7 @@ export default async function UsersPage({ params }: PageProps<"/w/[principalId]/
               <TH>Role</TH>
               <TH>Principal access</TH>
               <TH>Last sign-in</TH>
+              {manages && <TH className="text-right">Account</TH>}
             </tr>
           </THead>
           <TBody>
@@ -64,7 +92,10 @@ export default async function UsersPage({ params }: PageProps<"/w/[principalId]/
                   </div>
                 </TD>
                 <TD>
-                  <Badge tone="brand">{ROLE_LABELS[u.role]}</Badge>
+                  <div className="flex flex-wrap gap-1">
+                    <Badge tone="brand">{ROLE_LABELS[u.role]}</Badge>
+                    {!u.isActive && <Badge tone="bad">Login off</Badge>}
+                  </div>
                 </TD>
                 <TD>
                   <div className="flex flex-wrap gap-1">
@@ -78,6 +109,26 @@ export default async function UsersPage({ params }: PageProps<"/w/[principalId]/
                   </div>
                 </TD>
                 <TD className="whitespace-nowrap text-muted">{timeAgo(u.lastSignInAt)}</TD>
+                {manages && (
+                  <TD className="text-right">
+                    {isDemoUser(u) ? (
+                      <Badge>Demo</Badge>
+                    ) : (
+                      <ManageAccount
+                        scope={scope}
+                        campaigns={campaigns}
+                        account={{
+                          id: u.id,
+                          name: u.name,
+                          role: u.role,
+                          isActive: u.isActive,
+                          hasCode: u.totpSecret !== null,
+                          principalIds: access.filter((a) => a.userId === u.id).map((a) => a.principalId),
+                        }}
+                      />
+                    )}
+                  </TD>
+                )}
               </TR>
             ))}
           </TBody>

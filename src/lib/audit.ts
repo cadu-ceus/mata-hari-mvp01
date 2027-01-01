@@ -8,7 +8,8 @@ export async function logAudit(
   entry: {
     principalId?: string | null;
     electionId?: string | null;
-    userId: string;
+    /** Null only for events before an account exists, such as a sign-up request. */
+    userId: string | null;
     module: Module;
     action: string;
     summary: string;

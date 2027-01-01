@@ -73,7 +73,13 @@ export function DetailsForm(props: { email: string; firstName: string; lastName:
             onChange={(e) => setForm({ ...form, consent: e.target.checked })}
             className="mt-0.5 h-5 w-5 shrink-0 accent-brand"
           />
-          I agree that my details will be used to check and manage my account, under the Data Privacy Act.
+          <span>
+            I agree that my details will be used to check and manage my account, as the{" "}
+            <a href="/privacy" target="_blank" className="font-medium text-brand hover:underline">
+              privacy policy
+            </a>{" "}
+            explains.
+          </span>
         </label>
         {errors.consent && <p className="mt-1.5 text-[13px] text-bad">{errors.consent[0]}</p>}
       </div>

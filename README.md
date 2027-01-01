@@ -77,6 +77,9 @@ Setup:
 Login codes are encrypted with a key made from `SESSION_SECRET`. If you change that secret, clear
 `users.totp_secret` so everyone sets up a new code. The app sends no email: people see the decision when they log in.
 
+The privacy policy is at `/privacy`. Google needs its address, and the home page address, before the app can be
+published to everyone. Update the page whenever the app stores or shares something new about account holders.
+
 Demo accounts (`/demo`) share the sample data but cannot see or manage real accounts.
 
 ## Security model (prototype)
